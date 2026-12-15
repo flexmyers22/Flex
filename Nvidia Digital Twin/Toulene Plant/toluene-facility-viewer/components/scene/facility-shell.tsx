@@ -1,17 +1,21 @@
 "use client"
 
 import { SITE_DIMENSIONS } from "@/lib/site-dimensions"
+import type { Size2D } from "@/lib/placement"
 import { ACCENT_HEX } from "@/lib/scene-colors"
 import { SceneLabel } from "./scene-label"
 
 type FacilityShellProps = {
+  size?: Size2D
   selected?: boolean
   onSelect?: () => void
 }
 
 /** Starter outer shell. Front = north (+Z) toward vehicle parking; door on north face. Proposed. */
-export function FacilityShell({ selected = false, onSelect }: FacilityShellProps) {
-  const { halfX, halfZ, widthX, depthZ } = SITE_DIMENSIONS.facilitySlab
+export function FacilityShell({ size = SITE_DIMENSIONS.facilitySlab, selected = false, onSelect }: FacilityShellProps) {
+  const { widthX, depthZ } = size
+  const halfX = widthX / 2
+  const halfZ = depthZ / 2
   const { wallHeight: h, wallThickness: t, doorGapWidth: gap } = SITE_DIMENSIONS.shell
   const color = selected ? ACCENT_HEX : "#8a909a"
   const y = h / 2

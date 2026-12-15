@@ -5,18 +5,17 @@
 | Concern | Owner | Behavior |
 |---------|--------|----------|
 | **Environment** | Mouse + OrbitControls | Free orbit / pan through the facility (Navigate). Always available. |
-| **Items on the plane** | Click select + click place | Fixed to an **area/zone or equipment tag**; movable by **click item → click ground**. Identity does not change—only session x/z. |
-
-Drag-to-move was parked: it conflicted with free environment motion. **Click-to-place** keeps pointer-drag for the camera.
+| **Areas and zones** | Drag, or click select + click place | Area/zone identity remains stable; only its x/z placement changes. |
+| **Equipment** | Click select + click place | Equipment remains bound to its tag; only session x/z changes. |
 
 ## Modes
 
 | Mode | UI | Pointer |
 |------|-----|---------|
 | **Navigate** (default) | View / Areas as usual | Drag = camera. Click = select / inspect. |
-| **Place** | Toggle in left panel | Drag = camera still. Click object = select. Click ground = snap place (1 m). |
+| **Place** | Toggle in left panel | Drag an area/zone to move it, or click a zone then click the ground to place (1 m snap). Navigate remains available for orbit/pan. |
 
-Placements are **session-only**, **Proposed**, not surveyed.
+Environment dimensions, facility slab dimensions, campus area footprints, area/zone placements, and logical controller IDs are stored in this browser under a versioned local-storage key. Equipment placement remains session-only. Resizing the environment scales campus area positions and footprints proportionally; the facility slab remains independently sized. Controller IDs are metadata only and do not connect to or command a live controller. Coordinates are **Proposed**, not surveyed.
 
 ## Research artifacts
 

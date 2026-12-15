@@ -7,25 +7,19 @@ import { SceneLabel } from "./scene-label"
 type WallPalletProps = {
   selected?: boolean
   onSelect?: () => void
-  placement?: { x: number; z: number }
 }
 
 /** Exterior staging pallet for building wall panels. Outside the slab. Proposed. */
-export function WallPallet({ selected = false, onSelect, placement }: WallPalletProps) {
-  const { marker, panelCount, panelWidth, panelHeight, panelThickness } = SITE_DIMENSIONS.wallPallet
-  const x = placement?.x ?? marker[0]
-  const z = placement?.z ?? marker[1]
+export function WallPallet({ selected = false, onSelect }: WallPalletProps) {
+  const { panelCount, panelWidth, panelHeight, panelThickness } = SITE_DIMENSIONS.wallPallet
   const color = selected ? ACCENT_HEX : "#9aa0a8"
   const stackGap = panelThickness + 0.04
 
   return (
-    <group
-      position={[x, 0, z]}
-      onClick={(event) => {
-        event.stopPropagation()
-        onSelect?.()
-      }}
-    >
+    <group onClick={(event) => {
+      event.stopPropagation()
+      onSelect?.()
+    }}>
       {/* Pallet deck */}
       <mesh position={[0, 0.12, 0]} castShadow receiveShadow>
         <boxGeometry args={[panelWidth + 0.6, 0.16, 1.4]} />

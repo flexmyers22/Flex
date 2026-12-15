@@ -10,6 +10,7 @@ interface SceneLabelProps {
   selected?: boolean
   color?: string
   fontSize?: number
+  maxWidth?: number
 }
 
 /** Screen-facing label without Drei Html (avoids React 19 root unmount races). */
@@ -20,6 +21,7 @@ export function SceneLabel({
   selected = false,
   color = "#e6e8ec",
   fontSize = 0.28,
+  maxWidth = 4,
 }: SceneLabelProps) {
   const titleColor = selected ? ACCENT_HEX : color
   return (
@@ -31,7 +33,7 @@ export function SceneLabel({
         anchorY="bottom"
         outlineWidth={0.02}
         outlineColor="#111318"
-        maxWidth={4}
+        maxWidth={maxWidth}
       >
         {title}
       </Text>
@@ -44,7 +46,7 @@ export function SceneLabel({
           anchorY="top"
           outlineWidth={0.015}
           outlineColor="#111318"
-          maxWidth={4}
+          maxWidth={maxWidth}
         >
           {subtitle}
         </Text>

@@ -1,13 +1,14 @@
 "use client"
 
 import type { ThreeEvent } from "@react-three/fiber"
-import { snapMeter } from "@/lib/placement"
+import { snapMeter, type Size2D } from "@/lib/placement"
 
 type PlacePlaneProps = {
   /** Place mode on — Navigate keeps OrbitControls; this plane only handles clicks. */
   enabled: boolean
   /** Selected equipment tag or area/zone id (identity stays; only x/z moves). */
   activeId: string | null
+  environmentSize: Size2D
   onPlace: (id: string, x: number, z: number) => void
 }
 
@@ -15,12 +16,13 @@ type PlacePlaneProps = {
  * Click-to-place target on the ground. Does not capture drag, so mouse orbit/pan
  * still owns environment motion. Items stay bound to their zone/tag identity.
  */
-export function PlacePlane({ enabled, activeId, onPlace }: PlacePlaneProps) {
+export function PlacePlane({ enabled, activeId, environmentSize, onPlace }: PlacePlaneProps) {
   if (!enabled || !activeId) return null
+  const placementId = activeId
 
   function onClick(event: ThreeEvent<MouseEvent>) {
     event.stopPropagation()
-    onPlace(activeId, snapMeter(event.point.x), snapMeter(event.point.z))
+    onPlace(placementId, snapMeter(event.point.x), snapMeter(event.point.z))
   }
 
   return (
@@ -35,7 +37,7 @@ export function PlacePlane({ enabled, activeId, onPlace }: PlacePlaneProps) {
         document.body.style.cursor = "auto"
       }}
     >
-      <planeGeometry args={[200, 200]} />
+      <planeGeometry args={[environmentSize.widthX, environmentSize.depthZ]} />
       <meshBasicMaterial transparent opacity={0} depthWrite={false} />
     </mesh>
   )

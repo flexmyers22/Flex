@@ -7,9 +7,16 @@ export interface RoomZone {
   primPath: string
   learningRef: string
   slide: number
-  /** Relative marker from the supplied production-floor plan. Not a surveyed coordinate. */
+  /** Relative schematic marker. Not a surveyed coordinate. */
   marker: [number, number]
   exterior?: boolean
+}
+
+export interface ZoneAssetModule {
+  name: string
+  lengthM: number
+  widthM: number
+  heightM: number
 }
 
 export interface ZoneAsset {
@@ -20,13 +27,31 @@ export interface ZoneAsset {
   model: string
   status: string
   footprint: string
+  sourceDocument?: string
+  dimensionsM?: ZoneAssetModule
+  modules?: ZoneAssetModule[]
+  clearanceM?: { frontRear: number; sides: number }
+  maxReachM?: number
+  payloadKg?: number
+  installPrepPosition?: [number, number]
 }
 
 export const ROOM_ZONES: RoomZone[] = [
   {
+    id: "INSTALL-PREP",
+    name: "Equipment installation prep",
+    description: "Proposed relative staging pad for documented Voltera Alta, Vianord EVO 5 IP, and FANUC CRX-20iA/L assets. Enable placement mode and drag each asset toward its target zone; moved positions remain proposed and are not an as-built installation.",
+    status: "Install prep",
+    provenance: "PROPOSED",
+    primPath: "Unknown",
+    learningRef: "",
+    slide: 0,
+    marker: [-27, -5],
+  },
+  {
     id: "SHELL",
     name: "Facility outer shell",
-    description: "Proposed starter outer walls on the facility slab edge (46 × 36 relative). Front and door face north toward vehicle parking; toluene LINE is on the east side of the building. Not surveyed; not for construction.",
+    description: "Proposed starter outer walls on the facility slab edge (100 × 100 relative). Front and door face north toward vehicle parking; toluene LINE is on the east side of the building. Not surveyed; not for construction.",
     status: "Proposed",
     provenance: "PROPOSED",
     primPath: "/TKOW/Toluene/RoomBuildout/Zones/FacilityShell",
@@ -60,7 +85,7 @@ export const ROOM_ZONES: RoomZone[] = [
   {
     id: "Z-ECAD-010",
     name: "ECAD and PCB assembly cell",
-    description: "Design station, Alta placeholder, feeder and board work, inspection, test, and downstream solder placeholders. Storage automation controls for product package handoff are Proposed; see docs/ecad-chip-building/storage-automation.",
+    description: "Design station, Voltera Alta installation target, feeder and board work, inspection, test, and downstream solder placeholders. Alta is staged for installation prep; final placement and service clearances are not surveyed. Storage automation controls for product package handoff are Proposed; see docs/ecad-chip-building/storage-automation.",
     status: "Proposed",
     provenance: "PROPOSED",
     primPath: "/TKOW/Toluene/RoomBuildout/Zones/ECAD_PCB_Assembly",
@@ -139,8 +164,8 @@ export const ROOM_ZONES: RoomZone[] = [
   },
   {
     id: "EXTRUDE",
-    name: "Plate creation extruder",
-    description: "Proposed interior replacement for the former chemical-solution production-line pad. Extruder cell for plate creation (Graphics / plate workflow). Footprint and machine model are Unknown.",
+    name: "Plate processing line",
+    description: "Vianord EVO 5 IP is the selected installation-prep candidate for the plate-processing workflow. Its washout and exit-table module envelopes and manual clearances are represented schematically; final placement and utilities are not surveyed.",
     status: "Proposed",
     provenance: "PROPOSED",
     primPath: "Unknown",
@@ -325,13 +350,37 @@ export const ROOM_ZONES: RoomZone[] = [
 ]
 
 export const ZONE_ASSETS: ZoneAsset[] = [
-  { assetId: "SHELL-001", zoneId: "SHELL", assetType: "Facility outer shell walls", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "46x36 slab edge" },
+  { assetId: "SHELL-001", zoneId: "SHELL", assetType: "Facility outer shell walls", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "100x100 slab edge" },
   { assetId: "WALL-PALLET-001", zoneId: "WALL-PALLET", assetType: "Exterior wall panel staging pallet", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "PLC-ECAD-001", zoneId: "Z-ECAD-010", assetType: "ECAD workstation", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
-  { assetId: "PLC-ALTA-001", zoneId: "Z-ECAD-010", assetType: "PCB pick-and-place", manufacturer: "Voltera", model: "Alta placeholder", status: "Pending", footprint: "Unknown" },
+  {
+    assetId: "PLC-ALTA-001",
+    zoneId: "Z-ECAD-010",
+    assetType: "PCB printer and prototyping system",
+    manufacturer: "Voltera",
+    model: "Alta",
+    status: "Install prep",
+    footprint: "Approx. 0.659 x 0.665 m machine envelope",
+    sourceDocument: "Alta+Technical+Specifications.pdf",
+    dimensionsM: { name: "Alta", lengthM: 0.659, widthM: 0.665, heightM: 0.490 },
+    installPrepPosition: [-35.5, -5],
+  },
   { assetId: "PLC-STORAGE-AUTO-001", zoneId: "Z-ECAD-010", assetType: "Storage automation controls", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "PLC-ROBOT-001", zoneId: "Z-LOG-020", assetType: "ROS logistics mobile base", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "PLC-PROD-001", zoneId: "Z-PROD-030", assetType: "Production machine", manufacturer: "Unknown", model: "Placeholder", status: "TBD", footprint: "Unknown" },
+  {
+    assetId: "ROBOT-CRX-20IAL-001",
+    zoneId: "Z-PROD-030",
+    assetType: "Collaborative robot",
+    manufacturer: "FANUC",
+    model: "CRX-20iA/L",
+    status: "Install prep",
+    footprint: "Base footprint not listed; 1.418 m maximum reach envelope",
+    sourceDocument: "Website_2025_CRXBrochure.pdf",
+    maxReachM: 1.418,
+    payloadKg: 20,
+    installPrepPosition: [-19.5, -5],
+  },
   { assetId: "PLC-CAB-001", zoneId: "Z-CAB-040", assetType: "Electrical/control cabinet", manufacturer: "Unknown", model: "Placeholder", status: "TBD", footprint: "Unknown" },
   { assetId: "ROVER-001", zoneId: "ROVER", assetType: "Inspection rover parking", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "XFMR-001", zoneId: "XFMR", assetType: "Power transformer", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
@@ -351,7 +400,31 @@ export const ZONE_ASSETS: ZoneAsset[] = [
   { assetId: "LINE-EXT-001", zoneId: "LINE", assetType: "Exterior toluene production line pad", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "DISC-001", zoneId: "DISC", assetType: "Process disconnect", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "FEED-PROCESS-001", zoneId: "FEED", assetType: "Process feed (from disconnect)", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
-  { assetId: "EXTRUDE-001", zoneId: "EXTRUDE", assetType: "Plate creation extruder", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
+  {
+    assetId: "EXTRUDE-001",
+    zoneId: "EXTRUDE",
+    assetType: "Plate processor (washout and exit table)",
+    manufacturer: "Vianord",
+    model: "EVO 5 IP",
+    status: "Install prep",
+    footprint: "5.28 x 2.20 m combined module envelopes; 1.0 m side / 1.5 m front-rear clearances",
+    sourceDocument: "001_PI EVO 5 IP ENG 11_12_2020.pdf",
+    modules: [
+      { name: "Washout unit", lengthM: 2.69, widthM: 2.20, heightM: 1.15 },
+      { name: "Exit table", lengthM: 2.59, widthM: 2.20, heightM: 1.15 },
+    ],
+    clearanceM: { frontRear: 1.5, sides: 1 },
+    installPrepPosition: [-27, -5],
+  },
+  {
+    assetId: "INSTALL-PREP-001",
+    zoneId: "INSTALL-PREP",
+    assetType: "Equipment installation preparation pad",
+    manufacturer: "Unknown",
+    model: "Proposed 20 x 8 m staging area",
+    status: "Proposed",
+    footprint: "20 x 8 m schematic",
+  },
   { assetId: "STATION-PM-001", zoneId: "Z-CAB-040", assetType: "Toluene plant property-management / equipment doc station", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },
   { assetId: "STATION-EQDOC-001", zoneId: "Z-CAB-040", assetType: "Equipment documentation station (Omniverse OpenUSD machine pieces — Pending)", manufacturer: "Unknown", model: "Placeholder", status: "Pending", footprint: "Unknown" },
   { assetId: "TERRAIN-DRY-001", zoneId: "TERRAIN-DRY", assetType: "MAVS dry terrain pad", manufacturer: "Unknown", model: "Placeholder", status: "Proposed", footprint: "Unknown" },

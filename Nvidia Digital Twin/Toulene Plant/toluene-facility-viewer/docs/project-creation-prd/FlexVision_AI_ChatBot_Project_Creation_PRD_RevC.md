@@ -24,7 +24,7 @@ The supplied screenshot shows a Next.js-like workspace named “Toluene CUDA Sma
 |---|---|
 | Toluene Production Floor | Current demo title; facility/product naming should be configurable. |
 | Running 5/5, Load 5.18 MW, Alarms 0 | Displayed sample values; telemetry source, timestamp, quality, and live/simulated status are unknown. Never label verified live data without provenance. |
-| Facility slab 46 × 36; terrain 200 × 200; marker span 86 × 56 | Proposed relative dimensions shown in viewer; units and survey calibration are not established. |
+| Facility slab 100 × 100; environment 500 × 500; campus area span ~170 × 150 | Proposed relative dimensions shown in viewer; units and survey calibration are not established. |
 | `surveyed=false`, “relative units (not calibrated)” | Preserve this status visibly until surveyed dimensions and coordinate datum are provided. |
 | T101 Toluene Feed Tank and P101 Feed Pump | Existing example assets; equipment tags and operating status need source validation. |
 | Plant AI Chat moved a learning board to `[0, -16, 5]`, south/back wall | Example of a scene placement proposal; coordinate units, axis orientation, and persistence require confirmation. |

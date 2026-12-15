@@ -1,0 +1,98 @@
+# Flex-Vision Digital Twin Environment Area PRD
+
+**Revision A · December 3, 2026 · Proposed**<br />
+**Product** · Plant Viewer environment and facility drill-down
+**Release goal** · A navigable ten-area environment and one complete Production Floor training and simulation workflow.
+
+## Drawing baseline
+
+Source: Enviroment_layout_1232026 (2).pdf, page 1. The table follows the page with its lettering upright. Positions are relative to the page.
+
+| Band | Left | Center | Right |
+|---|---|---|---|
+| Upper | Urban Farm above Turf Field | Grocery | “Generation Fie…” |
+| Middle | Wood Court | Production Floor | “Bess AI Data” |
+| Lower | Baseball Diamond | Parking Lot | School |
+
+| Area ID | Label and interpretation | Prototype use |
+|---|---|---|
+| AREA-01 | Urban Farm | Selectable block with future crop, biomass and weather scenario slots |
+| AREA-02 | Turf Field | Selectable terrain and surface placeholder |
+| AREA-03 | Grocery | Selectable building with future receiving or inventory scenario |
+| AREA-04 | “Generation Fie…” · Generation Field is provisional | Selectable energy-area placeholder |
+| AREA-05 | Wood Court · confirm transcription and function | Selectable court and surface placeholder |
+| AREA-06 | Production Floor | Facility, floors, zones, equipment training and simulated production |
+| AREA-07 | “Bess AI Data” · provisional transcription and meaning | Selectable block with separate candidate battery storage and AI compute functions pending confirmation |
+| AREA-08 | Baseball Diamond | Selectable field and surface placeholder |
+| AREA-09 | Parking Lot | Selectable paved-area placeholder with future route and charging records |
+| AREA-10 | School | Selectable building placeholder with future training or building records |
+
+The scan clips right-side outlines for Generation Field, Bess AI Data and School. Mark inferred outline closures in the viewer. Physical dimensions, scale, north, elevations, site location, boundaries, roads and cross-area links are Unknown. Keep schematic geometry in normalized page coordinates. Gate distance and area calculations on measured reference geometry and an approved coordinate frame.
+
+## Users and scope
+
+Planners import drawings, review labels, place geometry and publish revisions. Trainees navigate to a station, complete a lesson and run a scenario. Analysts compare production runs and export inputs and results to Microsoft Excel. The Production Floor represents the existing photopolymer-film and solvent-processing concept. The MVP uses offline fixtures and simulated equipment. Real equipment control, physical plant design and solvent operating procedures are outside scope.
+
+## Functional requirements
+
+| ID | Priority | Requirement |
+|---|---|---|
+| R01 | MVP | Provide 2D overview with all ten areas, drawing overlay, search, pan/zoom, area selection, revision and evidence panel. |
+| R02 | MVP | Provide 3D schematic navigation with a flat demo terrain preset, selectable placeholders and a return to the overview. |
+| R03 | MVP | Editors add, move, resize or retire areas in drafts. Approvers review and publish. Preserve stable IDs, prior revisions, evidence and historical run links. |
+| R04 | MVP | Drill down from Production Floor to facility, floor, zone and station. Add floors, rooms and equipment without renumbering approved records. Link facade references at assembly level. |
+| R05 | MVP | Deliver one photopolymer-film training station with equipment reference, prerequisites, guided steps, simulated checkpoints, reset and completion record. Track solvent processing as an uncalibrated simulation module with engineering references. |
+| R06 | MVP | Run baseline and alternate scenarios with frozen layout, terrain, weather, inputs, model version and seed. Capture start, stop, fault and completion events. |
+| R07 | MVP | Provide daily environment logs and synthetic weather fixtures. Show observation, forecast, synthetic, stale and missing states. Enable weather effects only through explicit model rules with evidence and review status. |
+| R08 | MVP | Show percentages, a time-series line graph, a run table and comparison charts. Export Excel and JSON with units, inputs and calculation versions. Yield is accepted output / total output. Throughput is total output / elapsed hours. Downtime is the duration of merged downtime intervals. Zero denominators display N/A. |
+| R09 | Next | Import calibrated terrain and validate scene alignment, elevations and route overlays. Keep terrain versions pinned to runs. |
+| R10 | Next | Add generation assets, storage, data-center loads, facility loads and meter records after scope review. Model power, data or logistics links only with explicit approval and evidence. |
+| R11 | Next | Emit one approved engineering-change event per revision for draft booklet, magazine and newsletter workflows. Include changed entities, evidence and validation status, with a separate editorial approval gate. |
+
+## Data and workflows
+
+| Record | Minimum fields |
+|---|---|
+| Source | Source ID, original file, page, SHA-256, received time, original orientation and upright-view transform |
+| Layout | Layout ID, revision, parent revision, source IDs, approval state, reviewer/time, terrain revision and coordinate frame |
+| Area | Stable area ID, source label, canonical name, parent, page bounds, schematic footprint, calibrated geometry reference or null, evidence and status |
+| Terrain/frame | Terrain ID and revision, dataset or preset, bounds, origin, axes, datum if known, source units and conversion |
+| Equipment/station | Asset ID, floor/zone/area links, equipment tag, geometry, lesson revision, data class and validation status |
+| Connection | Stable ID, endpoints, type, direction, revision, evidence and approval |
+| Weather | Snapshot ID, provider/location key, observation or forecast valid time, ingest time, quality, units, temperature, humidity, wind and precipitation |
+| Run | Run ID, scenario/model version, pinned inputs and seed, timestamps, result status, events and KPI provenance |
+
+Use separate evidence states (Drawing-observed, Proposed, Pending, Unknown, Verified) and release states (Draft, In review, Approved, Published, Superseded). Store timestamps in UTC and display the selected site timezone. Use meters for terrain and inches for industrial component dimensions in the engineering interface. The proposed OpenUSD stage uses explicit `metersPerUnit = 1` and Z-up. Validate imported axes and reference lengths against a measured fixture before claiming calibrated geometry.
+
+| Candidate integration | Contract |
+|---|---|
+| n8n intake and publication | Authenticated intake stores the source and makes a draft. Identical request replay returns the original receipt. Conflicting reuse of an ID fails validation. Publish only after approval and schema checks. Preserve the previous active revision on failure. |
+| AccuWeather | Resolve a LocationKey and store observations separately from forecasts. Pin the snapshot per run. Show missing/stale states and preserve outdoor weather separately from indoor process readings. |
+| Run and analytics pipeline | Use a stable run ID through event ingestion and export. Prevent incomplete runs from entering completed comparisons. Retry transient failures without duplicate records. |
+| Revision handoff | Deduplicate by layout or engineering revision and event type. Record handoff outcome and editorial review state. |
+
+n8n, AccuWeather, OpenUSD/Omniverse handoff and a durable store are Proposed. Validate capabilities in a connected pilot after completing the fixture-based workflow.
+
+## Milestones and acceptance
+
+| Milestone | Exit criteria |
+|---|---|
+| M1 · Drawing baseline | All ten IDs match the source placement and have page evidence. Three right-edge closures are flagged. Unknown physical dimensions remain null. |
+| M2 · Viewer | All ten areas open in 2D and 3D. Editing a draft preserves the active published view. A previous revision remains accessible after publication. |
+| M3 · Station and analytics | A trainee completes and resets one lesson while retaining completion history. Repeated runs with identical pinned inputs and seed reproduce fixture KPIs and event ordering. The alternate run matches the expected fixture delta. |
+| M3 · Export check | 80 accepted units out of 100 units over 2 hours shows 80% yield and 50 units/hour in the viewer, Excel and JSON. An empty run shows N/A yield. |
+| M4 · Integration pilot | Duplicate intake produces one draft. Unauthorized publication is denied. Invalid revisions preserve the published pointer. Missing weather is visible and forecasts retain their type. Simulated controls produce simulation events only. |
+| M5 · Calibrated expansion | Reference length, orientation and terrain alignment pass approved tolerances. Additional areas and approved links remain independently versioned. |
+
+## Open decisions
+
+Confirm Wood Court, the complete generation label and the intended meaning of Bess AI Data. Supply the full right edge and a dimensioned drawing or CAD reference for calibrated work. Confirm site coordinates, timezone, terrain datum and weather cadence before enabling live weather. Select the initial station evidence, viewer stack, revision store, named approver and integration endpoints for the connected pilot. Confirm generation, storage and compute scope before modeling their utilities.
+
+## Sources
+
+- [Area drawing](https://chatgpt.com/library?file_id=libfile_29e457be11388191bb048c47be6f4122&account_id=personal) · Source of the ten areas and relative placements.
+- [Facility Architecture PRD Rev A](https://chatgpt.com/library?file_id=libfile_f06996f914508191b3aed53e19f1c80b&account_id=personal) · Source labels, stable IDs, facade assembly reference and approval-gated plans.
+- [BMS Electrical PRD Rev B](https://chatgpt.com/library?file_id=libfile_91aa07d6d9148191a33077f47cfaaf5f&account_id=personal) · Power, controls and safety boundaries and evidence requirements.
+- [OpenUSD UsdGeom](https://openusd.org/release/user_guides/schemas/usdGeom/overview.html) · Stage units and up-axis metadata.
+- [AccuWeather Current Conditions](https://apidev.accuweather.com/developers/current-conditions/general) and [Forecasts](https://apidev.accuweather.com/developers/forecasts/general) · LocationKey, observations and forecasts.
+- [n8n Webhook](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.webhook/) · Authentication and test/production endpoints.

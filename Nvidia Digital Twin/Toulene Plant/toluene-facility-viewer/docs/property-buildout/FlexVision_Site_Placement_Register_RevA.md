@@ -2,7 +2,9 @@
 
 **Date:** 2026-12-01  
 **Status:** Proposed / relative markers / not surveyed  
-**Slab:** 46 × 36 centered at origin (edge ±23 X, ±18 Z)
+**Slab:** 100 × 100 centered at origin (edge ±50 X, ±50 Z)
+
+Environment size, slab size, and campus-area footprints are editable in the dashboard and saved per browser. Changing environment dimensions proportionally scales the campus-area positions and footprints; individual zone placements remain separate.
 
 ## Layout intent
 

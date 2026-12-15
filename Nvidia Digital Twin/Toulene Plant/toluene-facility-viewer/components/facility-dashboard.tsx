@@ -16,10 +16,27 @@ import { RoverReplay } from "@/components/rover-replay"
 import { MavsRegressionPanel } from "@/components/mavs-regression-panel"
 import type { NormalizedRun } from "@/lib/mavs-replay"
 import { TRANSFORMER_RATING, TRANSFORMER_RATING_LINES } from "@/lib/electrical-rating"
-import { BASE_LAYOUT, ROOM_ZONES, assetsInZone, roomZoneById } from "@/lib/room-zones"
-import { applyEquipmentPlacements, type PlacementMap } from "@/lib/placement"
+import { BASE_LAYOUT, ROOM_ZONES, ZONE_ASSETS, assetsInZone, roomZoneById } from "@/lib/room-zones"
+import {
+  ENVIRONMENT_AREAS,
+  ENVIRONMENT_LAYOUT,
+  environmentAreaById,
+  isEnvironmentAreaId,
+} from "@/lib/environment-areas"
+import {
+  AREA_LAYOUT_STORAGE_KEY,
+  LEGACY_AREA_LAYOUT_STORAGE_KEY,
+  applyEquipmentPlacements,
+  parseSavedAreaLayout,
+  scaleAreaLayout,
+  serializeAreaLayout,
+  type AreaFootprintMap,
+  type ControllerIdMap,
+  type PlacementMap,
+  type Size2D,
+} from "@/lib/placement"
 import { ELECTRICAL_EDGES, ELECTRICAL_NODES } from "@/lib/electrical-connections"
-import { SITE_DIMENSIONS, siteSizeSummary } from "@/lib/site-dimensions"
+import { SITE_DIMENSIONS } from "@/lib/site-dimensions"
 
 const PlantScene = dynamic(
   () => import("@/components/scene/plant-scene").then((m) => m.PlantScene),
@@ -75,9 +92,16 @@ interface EngineeringBoardView {
   error?: string
 }
 
+function defaultAreaFootprints(): AreaFootprintMap {
+  return ENVIRONMENT_AREAS.reduce<AreaFootprintMap>((footprints, area) => {
+    footprints[area.id] = [...area.footprint]
+    return footprints
+  }, {})
+}
+
 export function FacilityDashboard() {
-  const [selectedTag, setSelectedTag] = useState<string | null>("R101")
-  const [inspectorOpen, setInspectorOpen] = useState(true)
+  const [selectedTag, setSelectedTag] = useState<string | null>(null)
+  const [inspectorOpen, setInspectorOpen] = useState(false)
   const [areaId, setAreaId] = useState<string | null>(null)
   const [leftView, setLeftView] = useState("facility")
   const [run, setRun] = useState<PlantRunResult | null>(null)
@@ -92,6 +116,18 @@ export function FacilityDashboard() {
   const [placeMode, setPlaceMode] = useState(false)
   const [equipmentPlacements, setEquipmentPlacements] = useState<PlacementMap>({})
   const [areaPlacements, setAreaPlacements] = useState<PlacementMap>({})
+  const [controllerIds, setControllerIds] = useState<ControllerIdMap>({})
+  const [environmentSize, setEnvironmentSize] = useState<Size2D>({
+    widthX: SITE_DIMENSIONS.terrain.widthX,
+    depthZ: SITE_DIMENSIONS.terrain.depthZ,
+  })
+  const [facilitySlabSize, setFacilitySlabSize] = useState<Size2D>({
+    widthX: SITE_DIMENSIONS.facilitySlab.widthX,
+    depthZ: SITE_DIMENSIONS.facilitySlab.depthZ,
+  })
+  const [areaFootprints, setAreaFootprints] = useState<AreaFootprintMap>(defaultAreaFootprints)
+  const [layoutReady, setLayoutReady] = useState(false)
+  const [layoutError, setLayoutError] = useState<string | null>(null)
   const [selectedElectricalId, setSelectedElectricalId] = useState<string | null>(null)
 
   const equipment = useMemo(() => {
@@ -108,6 +144,48 @@ export function FacilityDashboard() {
     setAreaPlacements((current) => ({ ...current, [id]: { x, z } }))
   }, [])
 
+  const resizeEnvironment = useCallback((nextSize: Size2D) => {
+    if (nextSize.widthX === environmentSize.widthX && nextSize.depthZ === environmentSize.depthZ) return
+    const scaled = scaleAreaLayout(
+      ENVIRONMENT_AREAS,
+      areaPlacements,
+      areaFootprints,
+      environmentSize,
+      nextSize,
+    )
+    setAreaPlacements(scaled.placements)
+    setAreaFootprints(scaled.areaFootprints)
+    setEnvironmentSize(nextSize)
+  }, [areaFootprints, areaPlacements, environmentSize])
+
+  const resetLayoutState = useCallback(() => {
+    setEquipmentPlacements({})
+    setAreaPlacements({})
+    setControllerIds({})
+    setEnvironmentSize({
+      widthX: SITE_DIMENSIONS.terrain.widthX,
+      depthZ: SITE_DIMENSIONS.terrain.depthZ,
+    })
+    setFacilitySlabSize({
+      widthX: SITE_DIMENSIONS.facilitySlab.widthX,
+      depthZ: SITE_DIMENSIONS.facilitySlab.depthZ,
+    })
+    setAreaFootprints(defaultAreaFootprints())
+  }, [])
+
+  const hasCustomLayout =
+    Object.keys(equipmentPlacements).length > 0 ||
+    Object.keys(areaPlacements).length > 0 ||
+    Object.keys(controllerIds).length > 0 ||
+    environmentSize.widthX !== SITE_DIMENSIONS.terrain.widthX ||
+    environmentSize.depthZ !== SITE_DIMENSIONS.terrain.depthZ ||
+    facilitySlabSize.widthX !== SITE_DIMENSIONS.facilitySlab.widthX ||
+    facilitySlabSize.depthZ !== SITE_DIMENSIONS.facilitySlab.depthZ ||
+    ENVIRONMENT_AREAS.some((area) => {
+      const footprint = areaFootprints[area.id] ?? area.footprint
+      return footprint[0] !== area.footprint[0] || footprint[1] !== area.footprint[1]
+    })
+
   const handleResponse = useCallback(async (res: Response) => {
     const data = (await res.json()) as RunResponse
     if (!res.ok || !data.run) throw new Error(data.error ?? `Plant run failed (${res.status})`)
@@ -115,6 +193,46 @@ export function FacilityDashboard() {
     setCsvPath(data.csvPath ?? null)
     setError(null)
   }, [])
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(AREA_LAYOUT_STORAGE_KEY) ??
+        window.localStorage.getItem(LEGACY_AREA_LAYOUT_STORAGE_KEY)
+      if (saved) {
+        const layout = parseSavedAreaLayout(saved)
+        setAreaPlacements(layout.placements)
+        setControllerIds(layout.controllerIds)
+        if (layout.version === 2) {
+          setEnvironmentSize(layout.environmentSize)
+          setFacilitySlabSize(layout.facilitySlabSize)
+          setAreaFootprints(layout.areaFootprints)
+        }
+      }
+      setLayoutReady(true)
+    } catch (e) {
+      setLayoutError(`Saved environment layout could not be loaded: ${(e as Error).message}`)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!layoutReady) return
+    try {
+      window.localStorage.setItem(
+        AREA_LAYOUT_STORAGE_KEY,
+        serializeAreaLayout({
+          placements: areaPlacements,
+          controllerIds,
+          environmentSize,
+          facilitySlabSize,
+          areaFootprints,
+        }),
+      )
+      window.localStorage.removeItem(LEGACY_AREA_LAYOUT_STORAGE_KEY)
+      setLayoutError(null)
+    } catch (e) {
+      setLayoutError(`Environment layout could not be saved: ${(e as Error).message}`)
+    }
+  }, [layoutReady, areaPlacements, controllerIds, environmentSize, facilitySlabSize, areaFootprints])
 
   useEffect(() => {
     fetch("/api/plant-run")
@@ -239,6 +357,9 @@ export function FacilityDashboard() {
             rover={roverPose}
             roverPath={replay?.poses}
             terrainId={terrainId}
+            environmentSize={environmentSize}
+            facilitySlabSize={facilitySlabSize}
+            areaFootprints={areaFootprints}
             placeMode={placeMode}
             areaPlacements={areaPlacements}
             onPlace={placeItem}
@@ -282,26 +403,62 @@ export function FacilityDashboard() {
                 onChange={(event) => setPlaceMode(event.target.value === "place")}
               >
                 <option value="navigate">Navigate (mouse orbit)</option>
-                <option value="place">Place (click item → ground)</option>
+                <option value="place">Place (click or drag item)</option>
               </select>
               {placeMode && (
                 <p className="mt-1 text-[10px] text-muted-foreground">
-                  Items stay bound to their zone/tag. Drag still moves the camera. Click a unit or pad, then click the ground (1 m snap). Session only — Proposed.
+                  Drag a zone or prep asset to move it, or click a zone then click the ground (1 m snap). Use Navigate to orbit. Layouts save in this browser; coordinates are Proposed, not surveyed.
                 </p>
               )}
-              {(Object.keys(equipmentPlacements).length > 0 || Object.keys(areaPlacements).length > 0) && (
+              {layoutError && (
+                <div role="alert" className="mt-2 rounded-md border border-destructive/40 p-2 text-[10px] text-destructive">
+                  <p>{layoutError}</p>
+                  <button
+                    type="button"
+                    className="mt-1 underline"
+                    onClick={() => {
+                      try {
+                        window.localStorage.removeItem(AREA_LAYOUT_STORAGE_KEY)
+                        window.localStorage.removeItem(LEGACY_AREA_LAYOUT_STORAGE_KEY)
+                        resetLayoutState()
+                        setLayoutError(null)
+                        setLayoutReady(true)
+                      } catch (e) {
+                        setLayoutError(`Saved environment layout could not be cleared: ${(e as Error).message}`)
+                      }
+                    }}
+                  >
+                    Clear saved layout and retry
+                  </button>
+                </div>
+              )}
+              {hasCustomLayout && (
                 <button
                   type="button"
                   className="mt-2 w-full rounded-md border border-border px-2 py-1 text-[10px] text-foreground"
                   onClick={() => {
-                    setEquipmentPlacements({})
-                    setAreaPlacements({})
+                    try {
+                      window.localStorage.removeItem(LEGACY_AREA_LAYOUT_STORAGE_KEY)
+                      resetLayoutState()
+                    } catch (e) {
+                      setLayoutError(`Previous environment layout could not be cleared: ${(e as Error).message}`)
+                    }
                   }}
                 >
-                  Reset placements
+                  Reset layout data
                 </button>
               )}
-              <SiteSizeCard />
+              <SiteSizeEditor
+                environmentSize={environmentSize}
+                facilitySlabSize={facilitySlabSize}
+                areaFootprints={areaFootprints}
+                areaPlacements={areaPlacements}
+                onEnvironmentSizeChange={resizeEnvironment}
+                onFacilitySlabSizeChange={setFacilitySlabSize}
+                onAreaFootprintChange={(id, footprint) => {
+                  setAreaFootprints((current) => ({ ...current, [id]: footprint }))
+                }}
+              />
               <label className="mt-3 block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground" htmlFor="room-area">
                 Areas
               </label>
@@ -315,6 +472,20 @@ export function FacilityDashboard() {
                   setAreaId(id)
                 }}
               />
+              {areaId && (
+                <ControllerLinkPanel
+                  areaId={areaId}
+                  controllerId={controllerIds[areaId] ?? ""}
+                  onChange={(value) => {
+                    setControllerIds((current) => {
+                      const next = { ...current }
+                      if (value.trim()) next[areaId] = value.trim()
+                      else delete next[areaId]
+                      return next
+                    })
+                  }}
+                />
+              )}
             </section>
             <section className="overflow-hidden rounded-lg border border-border bg-card/90 backdrop-blur-md">
               <button
@@ -357,6 +528,7 @@ export function FacilityDashboard() {
                 </div>
               )}
             </section>
+            {isEnvironmentAreaId(areaId) && <EnvironmentAreaPanel areaId={areaId} />}
             {areaId === "BOARD" && <EngineeringBoardPanel board={board} />}
             {(areaId === "XFMR" || areaId === "BBMS" || areaId === "BESS" || areaId === "PCS" || areaId === "BAT-RACK" || areaId === "FEED" || areaId === "DISC") && (
               <ElectricalArchitecturePanel areaId={areaId} selectedElectricalId={selectedElectricalId} />
@@ -408,14 +580,28 @@ function AreaSelect({ areaId, onSelect }: { areaId: string | null; onSelect: (id
       value={areaId ?? "overview"}
       onChange={(event) => onSelect(event.target.value === "overview" ? null : event.target.value)}
     >
-      <option value="overview">Plant overview</option>
+      <option value="overview">Campus overview</option>
+      <optgroup label="Environment areas">
+        {ENVIRONMENT_AREAS.map((item) => (
+          <option key={item.id} value={item.id}>
+            {item.id} · {item.name}{item.inferredOutline ? " (inferred)" : ""}
+          </option>
+        ))}
+      </optgroup>
       <optgroup label="North row">
         {ROOM_ZONES.filter((item) => item.marker[1] < 0 && !item.exterior && item.id !== "BOARD").map((item) => (
           <option key={item.id} value={item.id}>{item.id} · {item.name}</option>
         ))}
       </optgroup>
-      <optgroup label="Plate creation">
-        <option value="EXTRUDE">Plate creation extruder</option>
+      <optgroup label="Equipment install prep">
+        {ZONE_ASSETS.filter((asset) => asset.installPrepPosition).map((asset) => (
+          <option key={asset.assetId} value={asset.assetId}>
+            {asset.assetId} · {asset.manufacturer} {asset.model}
+          </option>
+        ))}
+      </optgroup>
+      <optgroup label="Plate processing">
+        <option value="EXTRUDE">Plate processing line · EVO 5 IP target</option>
       </optgroup>
       <optgroup label="Wall">
         {ROOM_ZONES.filter((item) => item.id === "BOARD").map((item) => (
@@ -445,6 +631,57 @@ function AreaSelect({ areaId, onSelect }: { areaId: string | null; onSelect: (id
         ))}
       </optgroup>
     </select>
+  )
+}
+
+function EnvironmentAreaPanel({ areaId }: { areaId: string | null }) {
+  const area = environmentAreaById(areaId)
+  if (!area) return null
+  return (
+    <section className="rounded-lg border border-border bg-card/90 p-3 backdrop-blur-md">
+      <h2 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        <Layers className="h-3.5 w-3.5" />
+        Environment area
+      </h2>
+      <p className="text-sm font-semibold text-foreground">{area.id} · {area.name}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{area.description}</p>
+      <dl className="mt-2 space-y-1 font-mono text-[10px] text-foreground">
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Source label</dt>
+          <dd>{area.sourceLabel}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Band / column</dt>
+          <dd>{area.band} / {area.column}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Marker [E,N]</dt>
+          <dd>[{area.marker[0]}, {area.marker[1]}]</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Evidence</dt>
+          <dd>{area.evidence}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Outline</dt>
+          <dd>{area.inferredOutline ? "Inferred (scan clip)" : "Drawing-observed"}</dd>
+        </div>
+        <div className="flex justify-between gap-2">
+          <dt className="text-muted-foreground">Layout</dt>
+          <dd>{ENVIRONMENT_LAYOUT.id} · {ENVIRONMENT_LAYOUT.revision}</dd>
+        </div>
+      </dl>
+      <p className="mt-2 text-[10px] text-muted-foreground">
+        {area.facilityDrillDown
+          ? "Production Floor · drill into facility zones below. Surveyed size Unknown."
+          : `${area.prototypeUse}. Physical dimensions Unknown.`}
+      </p>
+      {area.facilityDrillDown && (
+        <p className="mt-1 text-[10px] text-muted-foreground">
+          Use the facility optgroups (North row, Outside, …) for zone and equipment drill-down.
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -593,27 +830,201 @@ function TransformerNotes() {
   )
 }
 
-function SiteSizeCard() {
-  const summary = siteSizeSummary()
+function SiteSizeEditor({
+  environmentSize,
+  facilitySlabSize,
+  areaFootprints,
+  areaPlacements,
+  onEnvironmentSizeChange,
+  onFacilitySlabSizeChange,
+  onAreaFootprintChange,
+}: {
+  environmentSize: Size2D
+  facilitySlabSize: Size2D
+  areaFootprints: AreaFootprintMap
+  areaPlacements: PlacementMap
+  onEnvironmentSizeChange: (size: Size2D) => void
+  onFacilitySlabSizeChange: (size: Size2D) => void
+  onAreaFootprintChange: (id: string, footprint: [number, number]) => void
+}) {
+  const bounds = ENVIRONMENT_AREAS.reduce(
+    (result, area) => {
+      const position = areaPlacements[area.id] ?? { x: area.marker[0], z: area.marker[1] }
+      const footprint = areaFootprints[area.id] ?? area.footprint
+      return {
+        minX: Math.min(result.minX, position.x - footprint[0] / 2),
+        maxX: Math.max(result.maxX, position.x + footprint[0] / 2),
+        minZ: Math.min(result.minZ, position.z - footprint[1] / 2),
+        maxZ: Math.max(result.maxZ, position.z + footprint[1] / 2),
+      }
+    },
+    { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity },
+  )
+
   return (
-    <div className="mt-3 rounded-md border border-border bg-secondary/40 px-2 py-2">
-      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">Site size</p>
-      <dl className="mt-1 space-y-0.5 font-mono text-[10px] text-foreground">
+    <section className="mt-3 rounded-md border border-border bg-secondary/40 px-2 py-2">
+      <h2 className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        Environment & area sizes
+      </h2>
+      <SizePairEditor
+        label="Environment"
+        size={environmentSize}
+        onChange={onEnvironmentSizeChange}
+      />
+      <SizePairEditor
+        label="Facility slab"
+        size={facilitySlabSize}
+        minimumWidth={SITE_DIMENSIONS.shell.doorGapWidth + 0.1}
+        onChange={onFacilitySlabSizeChange}
+      />
+      <dl className="mt-2 space-y-0.5 font-mono text-[10px] text-foreground">
         <div className="flex justify-between gap-2">
-          <dt className="text-muted-foreground">Facility slab</dt>
-          <dd>{summary.facilitySlab_m}</dd>
-        </div>
-        <div className="flex justify-between gap-2">
-          <dt className="text-muted-foreground">Terrain</dt>
-          <dd>{summary.terrain_m}</dd>
-        </div>
-        <div className="flex justify-between gap-2">
-          <dt className="text-muted-foreground">Marker span</dt>
-          <dd>{summary.markerEnvelope_m}</dd>
+          <dt className="text-muted-foreground">Campus area span</dt>
+          <dd>{(bounds.maxX - bounds.minX).toFixed(1)} × {(bounds.maxZ - bounds.minZ).toFixed(1)}</dd>
         </div>
       </dl>
       <p className="mt-1 text-[10px] text-muted-foreground">
         {SITE_DIMENSIONS.status} · surveyed={String(SITE_DIMENSIONS.surveyed)} · relative units (not calibrated)
+      </p>
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        Resizing the environment scales campus area positions and footprints proportionally. The slab is independent.
+      </p>
+      <details className="mt-2 border-t border-border pt-2">
+        <summary className="cursor-pointer text-[10px] font-semibold text-foreground">
+          Campus area footprints
+        </summary>
+        <div className="mt-2 space-y-2">
+          {ENVIRONMENT_AREAS.map((area) => (
+            <SizePairEditor
+              key={area.id}
+              label={`${area.id} · ${area.name}`}
+              size={{
+                widthX: (areaFootprints[area.id] ?? area.footprint)[0],
+                depthZ: (areaFootprints[area.id] ?? area.footprint)[1],
+              }}
+              onChange={(size) => onAreaFootprintChange(area.id, [size.widthX, size.depthZ])}
+            />
+          ))}
+        </div>
+      </details>
+    </section>
+  )
+}
+
+function SizePairEditor({
+  label,
+  size,
+  minimumWidth = 0.1,
+  onChange,
+}: {
+  label: string
+  size: Size2D
+  minimumWidth?: number
+  onChange: (size: Size2D) => void
+}) {
+  return (
+    <fieldset className="mt-2">
+      <legend className="text-[10px] font-medium text-foreground">{label}</legend>
+      <div className="mt-1 grid grid-cols-2 gap-2">
+        <DimensionInput
+          label="Width (m)"
+          ariaLabel={`${label} width (m)`}
+          value={size.widthX}
+          minimum={minimumWidth}
+          onCommit={(widthX) => onChange({ ...size, widthX })}
+        />
+        <DimensionInput
+          label="Depth (m)"
+          ariaLabel={`${label} depth (m)`}
+          value={size.depthZ}
+          minimum={0.1}
+          onCommit={(depthZ) => onChange({ ...size, depthZ })}
+        />
+      </div>
+    </fieldset>
+  )
+}
+
+function DimensionInput({
+  label,
+  ariaLabel,
+  value,
+  minimum,
+  onCommit,
+}: {
+  label: string
+  ariaLabel: string
+  value: number
+  minimum: number
+  onCommit: (value: number) => void
+}) {
+  const [draft, setDraft] = useState(String(value))
+  const [invalid, setInvalid] = useState(false)
+
+  useEffect(() => {
+    setDraft(String(value))
+    setInvalid(false)
+  }, [value])
+
+  function commit() {
+    const next = Number(draft)
+    if (!draft.trim() || !Number.isFinite(next) || next < minimum) {
+      setInvalid(true)
+      return
+    }
+    onCommit(next)
+    setInvalid(false)
+  }
+
+  return (
+    <label className="block text-[9px] text-muted-foreground">
+      {label}
+      <input
+        type="number"
+        min={minimum}
+        step="0.1"
+        value={draft}
+        aria-label={ariaLabel}
+        aria-invalid={invalid}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur()
+        }}
+        className="mt-0.5 w-full rounded border border-border bg-background px-1.5 py-1 font-mono text-[10px] text-foreground"
+      />
+      {invalid && <span className="text-destructive">Enter a size of at least {minimum} m.</span>}
+    </label>
+  )
+}
+
+function ControllerLinkPanel({
+  areaId,
+  controllerId,
+  onChange,
+}: {
+  areaId: string
+  controllerId: string
+  onChange: (value: string) => void
+}) {
+  return (
+    <div className="mt-3 rounded-md border border-border p-2">
+      <label
+        htmlFor="area-controller-id"
+        className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground"
+      >
+        Logical controller ID · {areaId}
+      </label>
+      <input
+        id="area-controller-id"
+        type="text"
+        value={controllerId}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="e.g. CTRL-AREA-01"
+        className="mt-1 w-full rounded-md border border-border bg-secondary px-2 py-1.5 font-mono text-xs text-foreground"
+      />
+      <p className="mt-1 text-[10px] text-muted-foreground">
+        Metadata only. This does not connect to or command a live controller.
       </p>
     </div>
   )
