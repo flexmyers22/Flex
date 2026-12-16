@@ -55,7 +55,7 @@ export async function signInProfile(email: string, password: string) {
       current.Password = await hashPassword(Password)
       await saveAll(entries, await readSignups()).catch(() => undefined)
     }
-    return { email: EMAIL }
+    return { email: EMAIL, profileId: current.UUID }
   })
 }
 
@@ -75,8 +75,13 @@ export async function signUpProfile(email: string, password: string) {
     entries.push({ UUID, EMAIL, Password: await hashPassword(Password), created_at_utc })
     signups.push({ UUID, EMAIL, created_at_utc })
     await saveAll(entries, signups)
-    return { email: EMAIL }
+    return { email: EMAIL, profileId: UUID }
   })
+}
+
+export async function profileIdForEmail(email: string) {
+  const EMAIL = cleanEmail(email)
+  return enqueue(async () => (await readProfiles()).filter((entry) => entry.EMAIL === EMAIL).at(-1)?.UUID ?? null)
 }
 
 export async function createProfileReset(email: string) {

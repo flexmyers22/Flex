@@ -1,5 +1,6 @@
 import { grantProfileAccess, oauthStepRequired, rememberPasswordStep } from '@/lib/server/oauth-step'
 import { ProfileEntryError, signInProfile, signUpProfile } from '@/lib/server/profile-entry'
+import { SessionConfigurationError } from '@/lib/server/session-gate'
 
 export const runtime = 'nodejs'
 
@@ -24,18 +25,21 @@ export async function POST(request: Request) {
     return Response.json({ access: false, error: { code: 'input_invalid', message: 'The two passwords do not match.' } }, { status: 400 })
   }
   try {
-    const { email } = signUp
+    const { email, profileId } = signUp
       ? await signUpProfile(body.EMAIL, body.Password)
       : await signInProfile(body.EMAIL, body.Password)
     if (oauthStepRequired()) {
       await rememberPasswordStep('profile', email)
       return Response.json({ access: false, step: 'oauth', created: signUp })
     }
-    await grantProfileAccess()
+    await grantProfileAccess(profileId)
     return Response.json({ access: true, created: signUp }, { status: signUp ? 201 : 200 })
   } catch (error) {
     if (error instanceof ProfileEntryError) {
       return Response.json({ access: false, error: { code: error.code, message: error.message } }, { status: STATUS[error.code] })
+    }
+    if (error instanceof SessionConfigurationError) {
+      return Response.json({ access: false, error: { code: 'session_not_configured', message: error.message } }, { status: 503 })
     }
     console.error('[profile] entry failed:', error instanceof Error ? error.message : error)
     return Response.json({ access: false, error: { code: 'entry_failed', message: 'The profile could not be checked. Try again.' } }, { status: 500 })

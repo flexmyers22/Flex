@@ -34,8 +34,10 @@ import {
   EngineeringApiError,
   getApiConfiguration,
   getArtifactDownload,
+  getConversation,
   getDocumentStatus,
   getJob,
+  listConversations,
   listLibrary,
   retryJob,
   sendChat,
@@ -43,6 +45,7 @@ import {
   type Citation,
   type LibraryDocument,
   type ChatResponse,
+  type ConversationSummary,
   type GenerationJob,
 } from '@/lib/engineering-api'
 import { CHAT_MODELS, DEFAULT_CHAT_MODEL, type ChatModelId } from '@/lib/chat-models'
@@ -51,7 +54,7 @@ import { PIGGY_MAX_CENTS, type SavingsEntry, type WorkflowEvent } from '@/lib/pi
 import { formatCents, piggybankUpdate } from '@/lib/piggybank-update'
 
 type Mode = 'Answer' | 'Draft BOM' | 'Generate Code' | 'Request CAD'
-type Section = 'Engineering chat' | 'Library' | 'Parts & BOM' | 'CAD queue' | 'MATLAB' | 'Blender' | 'Credential' | 'Piggybank' | 'Analytics'
+type Section = 'Engineering chat' | 'AI Chat Workspace' | 'Library' | 'Parts & BOM' | 'CAD queue' | 'MATLAB' | 'Blender' | 'Credential' | 'Piggybank' | 'Analytics'
 type ChatMessage = {
   id: string
   role: 'assistant' | 'user'
@@ -74,10 +77,16 @@ type TrackedJob = GenerationJob & { kind: 'bom' | 'code' | 'cad'; createdAt: num
 
 const MAX_FILE_SIZE = 25 * 1024 * 1024
 const ACCEPTED_EXTENSIONS = new Set(['pdf', 'docx', 'csv', 'xlsx', 'txt', 'md', 'json'])
+const productionChatOnly = process.env.NEXT_PUBLIC_PRODUCTION_CHAT_ONLY === 'true'
 const suggestions = [
   'Create a BOM from an approved drawing',
   'What evidence defines this equipment’s operating envelope?',
   'Draft a Python test harness from an approved interface',
+]
+const productionSuggestions = [
+  'Summarize the approved drawing and cite its revision',
+  'What evidence defines this equipment’s operating envelope?',
+  'Compare the approved datasheet with the latest test record',
 ]
 const modes: Mode[] = ['Answer', 'Draft BOM', 'Generate Code', 'Request CAD']
 const sections: { label: Section; icon: typeof Bot }[] = [
@@ -91,6 +100,9 @@ const sections: { label: Section; icon: typeof Bot }[] = [
   { label: 'Piggybank', icon: PiggyBank },
   { label: 'Analytics', icon: BarChart3 },
 ]
+const visibleSections = productionChatOnly
+  ? sections.filter(({ label }) => label === 'Engineering chat')
+  : sections
 
 type CredentialAttachment = {
   file_id: string
@@ -174,9 +186,16 @@ export default function Page() {
   const [mode, setMode] = useState<Mode>('Answer')
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [input, setInput] = useState('')
+  const [workspaceRequest, setWorkspaceRequest] = useState('')
   const [conversationId, setConversationId] = useState<string>()
+  const [savedConversations, setSavedConversations] = useState<ConversationSummary[]>([])
+  const [conversationCursor, setConversationCursor] = useState<string>()
+  const [historyLoading, setHistoryLoading] = useState(true)
+  const [historyLoadingMore, setHistoryLoadingMore] = useState(false)
+  const [loadingConversationId, setLoadingConversationId] = useState('')
   const [sources, setSources] = useState<SourceFile[]>([])
   const [libraryDocuments, setLibraryDocuments] = useState<LibraryDocument[]>([])
+  const [libraryLoading, setLibraryLoading] = useState(true)
   const [selectedSourceIds, setSelectedSourceIds] = useState<string[]>([])
   const [jobs, setJobs] = useState<TrackedJob[]>([])
   const [busy, setBusy] = useState(false)
@@ -227,6 +246,7 @@ export default function Page() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
+    if (!productionChatOnly && params.get('workspace') === 'pro-os') setSection('AI Chat Workspace')
     if (params.get('onshape') === 'error') {
       setError('Onshape FeatureScript sign-in did not finish. Use Connect Onshape and try again.')
     }
@@ -261,10 +281,30 @@ export default function Page() {
     void listLibrary()
       .then((library) => setLibraryDocuments(library.documents))
       .catch((reason: unknown) => setError(errorText(reason)))
+      .finally(() => setLibraryLoading(false))
   }, [])
 
   useEffect(() => {
-    if (section === 'Credential') return
+    let active = true
+    void listConversations()
+      .then((page) => {
+        if (!active) return
+        setSavedConversations(page.conversations)
+        setConversationCursor(page.next_cursor)
+      })
+      .catch((reason: unknown) => {
+        if (active) setError(`Saved conversations could not be loaded: ${errorText(reason)}`)
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (section === 'Credential' || section === 'Library' || section === 'AI Chat Workspace') return
     void fetch(`/v1/credentials/workflow?page=${encodeURIComponent(section)}`)
       .then((response) => response.json())
       .then((payload: { files?: CredentialAttachment[] }) => setWorkflowFiles(payload.files ?? []))
@@ -295,6 +335,52 @@ export default function Page() {
     setError('')
     setSection('Engineering chat')
     setMobileNavOpen(false)
+  }
+
+  async function refreshSavedConversations() {
+    const page = await listConversations()
+    setSavedConversations(page.conversations)
+    setConversationCursor(page.next_cursor)
+  }
+
+  async function loadOlderConversations() {
+    if (!conversationCursor || historyLoadingMore) return
+    setHistoryLoadingMore(true)
+    try {
+      const page = await listConversations(conversationCursor)
+      setSavedConversations((existing) => [...existing, ...page.conversations])
+      setConversationCursor(page.next_cursor)
+    } catch (reason) {
+      setError(`Older conversations could not be loaded: ${errorText(reason)}`)
+    } finally {
+      setHistoryLoadingMore(false)
+    }
+  }
+
+  async function openSavedConversation(id: string) {
+    setLoadingConversationId(id)
+    try {
+      const { conversation } = await getConversation(id)
+      setProjectId(conversation.project_id)
+      setConversationId(conversation.id)
+      setMode('Answer')
+      setMessages(conversation.messages.map((message) => ({
+        id: message.id,
+        role: message.role,
+        text: message.text,
+        citations: message.citations,
+        assumptions: message.assumptions,
+        unresolved: message.unresolved,
+        traceId: message.trace_id,
+      })))
+      setError('')
+      setSection('Engineering chat')
+      setMobileNavOpen(false)
+    } catch (reason) {
+      setError(`That conversation could not be opened: ${errorText(reason)}`)
+    } finally {
+      setLoadingConversationId('')
+    }
   }
 
   async function trackJob(jobId: string) {
@@ -342,6 +428,9 @@ export default function Page() {
           unresolved: result.unresolved ?? [],
           traceId: result.trace_id,
         }])
+        void refreshSavedConversations().catch((historyError: unknown) => {
+          setError(`Conversation history could not be refreshed: ${errorText(historyError)}`)
+        })
       } else {
         const kind = mode === 'Draft BOM' ? 'bom' : mode === 'Generate Code' ? 'code' : 'cad'
         const outputFormats = kind === 'bom' ? ['csv', 'json'] : kind === 'code' ? ['txt'] : cadFormats
@@ -553,12 +642,24 @@ export default function Page() {
     return (
       <div className="flex flex-1 flex-col px-5 py-7 lg:px-12 xl:px-20">
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col">
+          {productionChatOnly && <section className="mb-6 rounded-xl border border-border bg-card/60 p-3" aria-label="Saved conversations">
+            <div className="mb-2 flex items-center justify-between gap-3">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Saved conversations</p>
+              <button onClick={beginNewConversation} className="rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground">New conversation</button>
+            </div>
+            {historyLoading ? <p className="py-2 text-xs text-muted-foreground">Loading saved conversations…</p> : savedConversations.length === 0 ? <p className="py-2 text-xs text-muted-foreground">Your conversations will appear here after the first message.</p> : (
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {savedConversations.map((conversation) => <button key={conversation.id} onClick={() => void openSavedConversation(conversation.id)} disabled={Boolean(loadingConversationId)} aria-current={conversationId === conversation.id ? 'page' : undefined} title={conversation.title} className={`max-w-56 shrink-0 truncate rounded-lg border px-3 py-2 text-left text-xs transition disabled:opacity-50 ${conversationId === conversation.id ? 'border-primary/50 bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{loadingConversationId === conversation.id ? 'Opening…' : conversation.title}</button>)}
+              </div>
+            )}
+            {conversationCursor && <button onClick={() => void loadOlderConversations()} disabled={historyLoadingMore} className="mt-2 text-[11px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline disabled:opacity-50">{historyLoadingMore ? 'Loading older conversations…' : 'Load older conversations'}</button>}
+          </section>}
           {messages.length === 0 && (
             <div className="mb-8 flex items-start gap-3">
               <div className="grid size-10 shrink-0 place-items-center rounded-2xl bg-primary/10 text-primary"><Bot className="size-5" /></div>
               <div>
                 <h2 className="text-lg font-semibold">What are we engineering today?</h2>
-                <p className="text-sm text-muted-foreground">Ask about permitted project evidence, or start a separate BOM, code, or CAD job.</p>
+                <p className="text-sm text-muted-foreground">{productionChatOnly ? 'Ask engineering questions grounded in authorized project evidence.' : 'Ask about permitted project evidence, or start a separate BOM, code, or CAD job.'}</p>
               </div>
             </div>
           )}
@@ -595,13 +696,13 @@ export default function Page() {
 
           {messages.length === 0 && (
             <div className="mt-auto grid gap-2 pt-10 sm:grid-cols-3">
-              {suggestions.map((suggestion) => <button key={suggestion} onClick={() => void submitMessage(suggestion)} disabled={busy} className="rounded-xl border border-border bg-card px-3 py-3 text-left text-xs leading-5 text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-foreground disabled:opacity-50">{suggestion}</button>)}
+              {(productionChatOnly ? productionSuggestions : suggestions).map((suggestion) => <button key={suggestion} onClick={() => void submitMessage(suggestion)} disabled={busy} className="rounded-xl border border-border bg-card px-3 py-3 text-left text-xs leading-5 text-muted-foreground transition hover:border-primary/50 hover:bg-primary/5 hover:text-foreground disabled:opacity-50">{suggestion}</button>)}
             </div>
           )}
 
           <div className="mt-8">
             <form onSubmit={(event: FormEvent) => { event.preventDefault(); void submitMessage() }} className={`rounded-2xl border bg-card p-2 shadow-2xl shadow-black/5 transition ${listening ? 'border-primary ring-4 ring-primary/10' : 'border-border'}`}>
-              <textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleComposerKeyDown} placeholder={mode === 'Answer' ? 'Ask an engineering question…' : `Describe the ${mode === 'Draft BOM' ? 'BOM' : mode === 'Generate Code' ? 'code' : 'CAD'} request…`} className="min-h-16 w-full resize-y bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground" aria-label="Engineering request" />
+              <textarea value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={handleComposerKeyDown} placeholder="Ask an engineering question…" className="min-h-16 w-full resize-y bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground" aria-label="Engineering request" />
               <div className="flex flex-wrap items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-1">
                   <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} className="grid size-9 place-items-center rounded-lg text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50" aria-label="Attach engineering document"><Upload className="size-4" /></button>
@@ -616,13 +717,13 @@ export default function Page() {
                       {CHAT_MODELS.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
                     </select>
                   </label>
-                  <select value={mode} onChange={(event) => setMode(event.target.value as Mode)} className="rounded-lg border border-border bg-muted px-2 py-2 text-xs outline-none" aria-label="Task mode">
+                  {!productionChatOnly && <select value={mode} onChange={(event) => setMode(event.target.value as Mode)} className="rounded-lg border border-border bg-muted px-2 py-2 text-xs outline-none" aria-label="Task mode">
                     {modes.map((item) => <option key={item}>{item}</option>)}
-                  </select>
+                  </select>}
                   <button type="submit" disabled={!input.trim() || busy} className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40" aria-label="Send request"><ArrowUp className="size-4" /></button>
                 </div>
               </div>
-              {mode === 'Request CAD' && <fieldset className="mt-2 border-t border-border/70 px-2 pt-2"><legend className="px-1 text-[10px] text-muted-foreground">Requested export formats</legend><div className="flex gap-4 text-xs text-muted-foreground">{['STEP', 'STL'].map((format) => <label key={format} className="flex items-center gap-2"><input type="checkbox" checked={cadFormats.includes(format)} onChange={(event) => setCadFormats((current) => event.target.checked ? [...current, format] : current.filter((value) => value !== format))} />{format}</label>)}</div></fieldset>}
+              {!productionChatOnly && mode === 'Request CAD' && <fieldset className="mt-2 border-t border-border/70 px-2 pt-2"><legend className="px-1 text-[10px] text-muted-foreground">Requested export formats</legend><div className="flex gap-4 text-xs text-muted-foreground">{['STEP', 'STL'].map((format) => <label key={format} className="flex items-center gap-2"><input type="checkbox" checked={cadFormats.includes(format)} onChange={(event) => setCadFormats((current) => event.target.checked ? [...current, format] : current.filter((value) => value !== format))} />{format}</label>)}</div></fieldset>}
             </form>
             {voiceNote && <p className="mt-2 text-center text-[10px] text-emerald-300">{voiceNote}</p>}
             <p className="mt-2 text-center text-[10px] text-muted-foreground">Verify critical dimensions, units, and revisions before release. Generated drafts are not approvals. Microphone audio is sent to Fireflies and is not kept on this site.</p>
@@ -987,7 +1088,7 @@ export default function Page() {
   }
 
   function renderWorkflowFiles() {
-    if (section === 'Credential' || section === 'Library' || workflowFiles.length === 0) return null
+    if (section === 'Credential' || section === 'Library' || section === 'AI Chat Workspace' || workflowFiles.length === 0) return null
     return (
       <div className="mx-auto w-full max-w-4xl px-5 pt-5 lg:px-10">
         <h2 className="text-sm font-semibold">Files workflowed to this page</h2>
@@ -1216,8 +1317,84 @@ export default function Page() {
     )
   }
 
+  function prepareWorkspaceRequest() {
+    const request = workspaceRequest.trim()
+    if (!request) {
+      setError('Describe the file retrieval or organization request first.')
+      return
+    }
+
+    setInput([
+      'Using only the read-only, indexed site Library, prepare a proposed file-retrieval or organization plan for this request:',
+      request,
+      '',
+      'List matching Library items with citations, the proposed logical destination if one is specified, assumptions, and unresolved details.',
+      'Do not copy, move, rename, delete, overwrite, access local paths, run scripts, start external automations, or claim any operation was executed.',
+    ].join('\n'))
+    setMode('Answer')
+    setError('')
+    setSection('Engineering chat')
+  }
+
+  function renderWorkspace() {
+    const searchableDocuments = libraryDocuments.filter((document) => document.searchable)
+
+    return (
+      <div className="mx-auto w-full max-w-4xl p-5 lg:p-10">
+        <div className="mb-6">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-primary">Payments &amp; access · AI Chat workspace</p>
+          <h2 className="mt-2 text-xl font-semibold">Managed Library workspace</h2>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">Use chat to retrieve Library-backed evidence and draft file organization plans. This is a web workspace, not a Windows operating system or local filesystem controller.</p>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-5">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold">Library source status</h3>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {libraryLoading
+                  ? 'Loading the managed Library index for this session.'
+                  : `${searchableDocuments.length} searchable Library item${searchableDocuments.length === 1 ? '' : 's'} loaded.`}
+              </p>
+            </div>
+            <span className="rounded-full bg-emerald-400/10 px-3 py-1 text-xs font-medium text-emerald-300">Read-only source</span>
+          </div>
+          <p className="mt-3 text-xs leading-5 text-muted-foreground">The Library index loads when AI Chat opens. External providers, arbitrary Windows paths, file writes, and automated moves are not connected.</p>
+        </div>
+
+        <form onSubmit={(event) => { event.preventDefault(); prepareWorkspaceRequest() }} className="mt-4 rounded-xl border border-border bg-card p-5">
+          <label htmlFor="workspace-file-request" className="text-sm font-semibold">Describe a Library file request</label>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">Chat will use the current Library index to draft a cited retrieval or organization plan. Review and send the prompt yourself; no files are changed.</p>
+          <textarea
+            id="workspace-file-request"
+            value={workspaceRequest}
+            onChange={(event) => setWorkspaceRequest(event.target.value)}
+            maxLength={2000}
+            rows={4}
+            placeholder="Example: Find the latest approved plant layout and propose where a review copy should be organized."
+            className="mt-3 min-h-24 w-full resize-y rounded-lg border border-border bg-muted px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-primary/40"
+          />
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-[11px] text-muted-foreground">Preview only · no copy, move, rename, delete, or overwrite operation</p>
+            <button type="submit" disabled={!workspaceRequest.trim()} className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+              Draft in Engineering chat
+            </button>
+          </div>
+        </form>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-border p-4">
+          <p className="text-xs leading-5 text-muted-foreground">Payments &amp; access opens this workspace, but its admin session does not grant AI Chat access. A separate profile sign-in may be required.</p>
+          <button type="button" onClick={() => setSection('Engineering chat')} className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground transition hover:opacity-90">
+            Return to Engineering chat
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   function renderSection() {
     if (section === 'Engineering chat') return renderChat()
+    if (section === 'AI Chat Workspace') return renderWorkspace()
     if (section === 'Library') return renderLibrary()
     if (section === 'Parts & BOM') return renderJobs('bom')
     if (section === 'CAD queue') return renderJobs('cad')
@@ -1259,33 +1436,44 @@ export default function Page() {
         </div>}
       </header>
 
-      <div className="relative mx-auto grid min-h-screen max-w-[1600px] lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_288px]">
-        <aside className={`${mobileNavOpen ? 'absolute inset-y-0 left-0 z-10 flex w-72 shadow-2xl' : 'hidden'} min-h-screen flex-col border-r border-border/70 bg-background p-4 lg:relative lg:flex lg:w-auto lg:shadow-none`}>
+      <div className={`relative mx-auto grid min-h-screen max-w-[1600px] ${productionChatOnly ? 'grid-cols-1' : 'lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[248px_minmax(0,1fr)_288px]'}`}>
+        {!productionChatOnly && <aside className={`${mobileNavOpen ? 'absolute inset-y-0 left-0 z-10 flex w-72 shadow-2xl' : 'hidden'} min-h-screen flex-col border-r border-border/70 bg-background p-4 lg:relative lg:flex lg:w-auto lg:shadow-none`}>
           <div className="mb-5 flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2.5 text-left text-xs">
             <span className="flex min-w-0 items-center gap-2"><span className={`size-2 shrink-0 rounded-full ${configured ? 'bg-emerald-400' : 'bg-amber-400'}`} /><span className="truncate">{projectId || 'Select a project ID'}</span></span><ChevronDown className="size-4 text-muted-foreground" />
           </div>
           <button onClick={beginNewConversation} className="mb-6 flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-3 py-2.5 text-sm font-medium text-primary-foreground transition hover:opacity-90"><Plus className="size-4" /> New conversation</button>
+          <div className="mb-5 border-t border-border/70 pt-4">
+            <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Saved conversations</p>
+            {historyLoading ? <p className="px-2 py-2 text-xs text-muted-foreground">Loading saved conversations…</p> : savedConversations.length === 0 ? <p className="px-2 py-2 text-xs text-muted-foreground">No saved conversations yet</p> : (
+              <div className="flex max-h-56 flex-col gap-1 overflow-y-auto">
+                {savedConversations.map((conversation) => <button key={conversation.id} onClick={() => void openSavedConversation(conversation.id)} disabled={Boolean(loadingConversationId)} aria-current={conversationId === conversation.id ? 'page' : undefined} className={`truncate rounded-lg px-2 py-2 text-left text-xs transition disabled:opacity-50 ${conversationId === conversation.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>{loadingConversationId === conversation.id ? 'Opening…' : conversation.title}</button>)}
+              </div>
+            )}
+            {conversationCursor && <button onClick={() => void loadOlderConversations()} disabled={historyLoadingMore} className="mt-2 w-full rounded-lg px-2 py-2 text-left text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50">{historyLoadingMore ? 'Loading older conversations…' : 'Load older conversations'}</button>}
+          </div>
           <p className="mb-2 px-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Workspace</p>
-          <nav className="flex flex-col gap-1" aria-label="Workspace sections">{sections.map(({ label, icon: Icon }) => <button key={label} onClick={() => { setSection(label); setMobileNavOpen(false) }} aria-current={section === label ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${section === label ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="size-4" /><span>{label}</span></button>)}</nav>
-          <div className="my-6 border-t border-border/70" />
-          <div className="flex items-center justify-between px-2"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Recent activity</p><span className="text-[10px] text-muted-foreground">{activeJobs.length} active</span></div>
-          {jobs.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">No jobs this session</p> : <div className="mt-2 flex flex-col gap-1">{jobs.slice(0, 4).map((job) => <button key={`${job.job_id}-${job.createdAt}`} onClick={() => setSection(job.kind === 'cad' ? 'CAD queue' : job.kind === 'bom' ? 'Parts & BOM' : 'Engineering chat')} className="truncate rounded-lg px-2 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground">{job.kind.toUpperCase()} · {job.state}</button>)}</div>}
-        </aside>
+          <nav className="flex flex-col gap-1" aria-label="Workspace sections">{visibleSections.map(({ label, icon: Icon }) => <button key={label} onClick={() => { setSection(label); setMobileNavOpen(false) }} aria-current={section === label ? 'page' : undefined} className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${section === label ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}><Icon className="size-4" /><span>{label}</span></button>)}</nav>
+          {!productionChatOnly && <>
+            <div className="my-6 border-t border-border/70" />
+            <div className="flex items-center justify-between px-2"><p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Recent activity</p><span className="text-[10px] text-muted-foreground">{activeJobs.length} active</span></div>
+            {jobs.length === 0 ? <p className="px-2 py-3 text-xs text-muted-foreground">No jobs this session</p> : <div className="mt-2 flex flex-col gap-1">{jobs.slice(0, 4).map((job) => <button key={`${job.job_id}-${job.createdAt}`} onClick={() => setSection(job.kind === 'cad' ? 'CAD queue' : job.kind === 'bom' ? 'Parts & BOM' : 'Engineering chat')} className="truncate rounded-lg px-2 py-2 text-left text-xs text-muted-foreground hover:bg-muted hover:text-foreground">{job.kind.toUpperCase()} · {job.state}</button>)}</div>}
+          </>}
+        </aside>}
 
         <section className="flex min-h-screen min-w-0 flex-col">
           <div className="flex items-center justify-between border-b border-border/70 px-5 py-4 lg:px-8">
             <div className="flex min-w-0 items-center gap-3">
-              <button onClick={() => setMobileNavOpen((open) => !open)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted lg:hidden" aria-label="Toggle navigation"><Menu className="size-5" /></button>
-              <div><h1 className="text-sm font-semibold">{section}</h1><p className="mt-1 text-xs text-muted-foreground">{section === 'Engineering chat' ? 'Grounded answers from authorized project evidence' : `Project ${projectId || 'not selected'}`}</p></div>
+              {!productionChatOnly && <button onClick={() => setMobileNavOpen((open) => !open)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted lg:hidden" aria-label="Toggle navigation"><Menu className="size-5" /></button>}
+              <div><h1 className="text-sm font-semibold">{section}</h1><p className="mt-1 text-xs text-muted-foreground">{section === 'Engineering chat' ? 'Grounded answers from authorized project evidence' : section === 'AI Chat Workspace' ? 'Read-only retrieval and file-plan drafting from the managed Library' : `Project ${projectId || 'not selected'}`}</p></div>
             </div>
-            {section === 'Engineering chat' && <button onClick={() => setShowSources((visible) => !visible)} className="hidden items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground transition hover:bg-muted md:flex xl:hidden"><PanelLeft className="size-3.5" /> {showSources ? 'Hide sources' : 'Show sources'}</button>}
+            {!productionChatOnly && section === 'Engineering chat' && <button onClick={() => setShowSources((visible) => !visible)} className="hidden items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground transition hover:bg-muted md:flex xl:hidden"><PanelLeft className="size-3.5" /> {showSources ? 'Hide sources' : 'Show sources'}</button>}
           </div>
           {error && <div role="alert" className="mx-5 mt-4 flex items-start gap-3 rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-xs leading-5 text-red-200 lg:mx-8"><span className="flex-1">{error}</span><button onClick={() => setError('')} aria-label="Dismiss error"><X className="size-4" /></button></div>}
-          {renderWorkflowFiles()}
+          {!productionChatOnly && renderWorkflowFiles()}
           {renderSection()}
         </section>
 
-        {section === 'Engineering chat' && showSources && <aside className="hidden border-l border-border/70 bg-card/35 p-5 xl:block">
+        {!productionChatOnly && section === 'Engineering chat' && showSources && <aside className="hidden border-l border-border/70 bg-card/35 p-5 xl:block">
           <div className="mb-5"><p className="text-sm font-semibold">Project context</p><p className="mt-1 truncate text-xs text-muted-foreground">{projectId || 'No project selected'}</p></div>
           <div className="mb-6 rounded-xl border border-primary/20 bg-primary/5 p-3">
             <div className="mb-2 flex items-center gap-2 text-xs font-medium"><Zap className="size-3.5 text-primary" /> Evidence scope</div>
@@ -1293,11 +1481,11 @@ export default function Page() {
           </div>
           <p className="mb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Cited in this conversation</p>
           {citedSources.length === 0 ? <p className="rounded-xl border border-dashed border-border p-4 text-xs leading-5 text-muted-foreground">Server-validated citations will appear here after an answer.</p> : <div className="flex flex-col gap-2">{citedSources.map((citation) => <div key={citation.revision_id} className="rounded-xl border border-border bg-card p-3"><p className="truncate text-xs font-medium">Revision {citation.revision_id}</p><p className="mt-1 text-[10px] text-muted-foreground">{citationLocator(citation)}</p></div>)}</div>}
-          <div className="mt-8 rounded-xl border border-dashed border-border p-4 text-center">
+          {!productionChatOnly && <div className="mt-8 rounded-xl border border-dashed border-border p-4 text-center">
             <Upload className="mx-auto mb-2 size-5 text-muted-foreground" /><p className="text-xs font-medium">Add engineering evidence</p><p className="mt-1 text-[10px] leading-4 text-muted-foreground">PDF, DOCX, CSV, XLSX, TXT, MD, JSON · up to 25 MiB</p>
             <button onClick={() => fileInputRef.current?.click()} disabled={uploading} className="mt-3 rounded-lg border border-border px-3 py-2 text-xs font-medium hover:bg-muted disabled:opacity-50">Browse files</button>
             {uploading && <p className="mt-2 text-[10px] text-primary">Uploading and checking processing status…</p>}
-          </div>
+          </div>}
         </aside>}
       </div>
     </main>

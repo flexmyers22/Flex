@@ -9,11 +9,13 @@ type RouteModule = Partial<Record<'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', H
 
 const exact: Record<string, () => Promise<RouteModule>> = {
   chat: () => import('@/lib/routes/v1/chat'),
+  conversations: () => import('@/lib/routes/v1/conversations'),
   library: () => import('@/lib/routes/v1/library'),
   'library/download': () => import('@/lib/routes/v1/library/download'),
   meetings: () => import('@/lib/routes/v1/meetings'),
   'meetings/audio': () => import('@/lib/routes/v1/meetings/audio'),
   'admin/entry': () => import('@/lib/routes/v1/admin/entry'),
+  'admin/conversations': () => import('@/lib/routes/v1/admin/conversations'),
   'admin/forgot-password': () => import('@/lib/routes/v1/admin/forgot-password'),
   'admin/sign-out': () => import('@/lib/routes/v1/admin/sign-out'),
   'auth/oauth/callback': () => import('@/lib/routes/v1/auth/oauth/callback'),

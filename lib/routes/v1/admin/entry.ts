@@ -1,6 +1,7 @@
-import { ADMIN_ACCESS_LOCKED, ADMIN_EMAIL } from '@/lib/server/admin-access'
+import { ADMIN_ACCESS_LOCKED, ADMIN_EMAIL, AdminSessionConfigurationError } from '@/lib/server/admin-access'
 import { adminCredentialsMatch } from '@/lib/server/admin-entry'
 import { grantAdminAccess, oauthStepRequired, rememberPasswordStep } from '@/lib/server/oauth-step'
+import { SessionConfigurationError } from '@/lib/server/session-gate'
 
 export const runtime = 'nodejs'
 
@@ -21,9 +22,23 @@ export async function POST(request: Request) {
     return Response.json({ access: false, error: { code: 'entry_unavailable', message } }, { status: 500 })
   }
   if (oauthStepRequired()) {
-    await rememberPasswordStep('admin', ADMIN_EMAIL)
+    try {
+      await rememberPasswordStep('admin', ADMIN_EMAIL)
+    } catch (error) {
+      if (error instanceof SessionConfigurationError) {
+        return Response.json({ access: false, error: { code: 'session_not_configured', message: error.message } }, { status: 503 })
+      }
+      throw error
+    }
     return Response.json({ access: false, step: 'oauth' })
   }
-  await grantAdminAccess()
+  try {
+    await grantAdminAccess()
+  } catch (error) {
+    if (error instanceof AdminSessionConfigurationError) {
+      return Response.json({ access: false, error: { code: 'admin_session_not_configured', message: error.message } }, { status: 503 })
+    }
+    throw error
+  }
   return Response.json({ access: true })
 }

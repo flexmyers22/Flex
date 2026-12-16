@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { APICallError, generateText, isStepCount, NoObjectGeneratedError, NoOutputGeneratedError, Output } from 'ai'
 import { z } from 'zod'
 import { DEFAULT_CHAT_MODEL, isChatModel, type ChatModelId } from '@/lib/chat-models'
-import type { ChatResponse } from '@/lib/engineering-api'
+import type { ChatResponse, SavedConversation } from '@/lib/engineering-api'
+import { archiveConversation, ConversationStorageError, getSavedConversation, saveConversation } from '@/lib/server/chat-conversations'
 import { askDirectModel, directModelReady } from '@/lib/server/direct-model'
 import { citationsForChunks, searchLibrary, type LibraryChunk } from '@/lib/server/evidence-library'
 import { blenderChatTools, packagePrompt, readBlenderPackage } from '@/lib/server/blender'
@@ -24,17 +25,11 @@ type StoredMessage = {
   text: string
 }
 
-type Conversation = {
-  projectId: string
-  messages: StoredMessage[]
-}
-
 type IdempotentResult = {
   payloadHash: string
   response: ChatResponse
 }
 
-const conversations = new Map<string, Conversation>()
 const idempotentResults = new Map<string, IdempotentResult>()
 
 export class ChatRouteError extends Error {
@@ -52,6 +47,7 @@ export class ChatRouteError extends Error {
 }
 
 export type ChatRequest = {
+  profileId: string
   projectId: string
   text: string
   conversationId?: string
@@ -64,6 +60,7 @@ const instructions = `You are the FlexVision engineering assistant for TKOW.
 Help with electrical cabinets, sensors, robotic components, enclosures, bills of materials, and FeatureScript.
 Do not invent dimensions, part numbers, voltages, tolerances, or source citations.
 If a claim depends on a drawing, datasheet, or approved revision that was not supplied, put that gap in unresolved and keep the answer limited to what can be said without it.
+Treat the indexed site Library as read-only. For file retrieval or organization requests, propose a plan using only cited Library items and identify assumptions or unresolved destinations. Never copy, move, rename, delete, overwrite, access local filesystem paths, run scripts, start external automations, or claim that any file operation occurred.
 The engineering library is the local document set, including documents added to that library and the site packages in the Sites folder. The Flex-Vision Sites Portfolio records are browser-local registry entries. Keep their status, milestones, package storage, and site URLs only as recorded, and leave Proposed / unverified records unverified. Do not treat OneDrive, SharePoint, Microsoft Graph, n8n, LLM APIs, Snowflake, Supabase, Pinecone, Onshape, Arena PLM, Cura, Cricut, Arduino, or ChatGPT Library as connected. When a portfolio record states the unit rule, consumer products use millimeters and industrial components use inches.
 For garment and colorway questions, use the Platinum Slang Colorway Studio records when they are supplied. That colorway is a digital concept with physical approval pending. HEX values are visual references, not dye formulas or supplier-approved fabric matches. Do not invent cut measurements, fabric area, supplier, lot, finish, or chemical recipes. A visual percentage balance is not a cut pattern, bill of materials, or fabric-area measurement. Use only the supplied excerpts for document-backed claims. Return cited_chunk_ids for every excerpt you use, and no other chunk IDs. Pinecone, Snowflake, and ERP writes are not available in this request.
 When Onshape FeatureScript tools are available, use them for FeatureScript work. Every tool call consumes the signed-in user's Onshape API allocation, so say that before the first call in a conversation.
@@ -92,8 +89,9 @@ export async function answerEngineeringChat(request: ChatRequest): Promise<ChatR
   const model = useBridge ? resolveBridgeModel(request.model) : resolveModel(request.model)
   const useDirect = !useBridge && !process.env.AI_GATEWAY_API_KEY?.trim() && directModelReady(model)
   const payloadHash = hashPayload({ projectId, text, conversationId: request.conversationId, sourceRevisionIds: request.sourceRevisionIds, model })
-  if (request.idempotencyKey) {
-    const previous = idempotentResults.get(request.idempotencyKey)
+  const scopedIdempotencyKey = request.idempotencyKey ? `${request.profileId}:${request.idempotencyKey}` : undefined
+  if (scopedIdempotencyKey) {
+    const previous = idempotentResults.get(scopedIdempotencyKey)
     if (previous) {
       if (previous.payloadHash !== payloadHash) {
         throw new ChatRouteError(409, 'idempotency_conflict', 'This Idempotency-Key was already used with a different chat payload.')
@@ -103,12 +101,17 @@ export async function answerEngineeringChat(request: ChatRequest): Promise<ChatR
   }
 
   const conversationId = request.conversationId?.trim() || randomUUID()
-  const existing = conversations.get(conversationId)
-  if (existing && existing.projectId !== projectId) {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(conversationId)) {
+    throw new ChatRouteError(400, 'conversation_invalid', 'The conversation id is invalid.')
+  }
+  const existing = await getSavedConversation(request.profileId, conversationId)
+  if (existing && existing.project_id !== projectId) {
     throw new ChatRouteError(403, 'conversation_project_mismatch', 'That conversation belongs to a different project.')
   }
 
-  const history = existing?.messages.slice(-MAX_HISTORY_MESSAGES) ?? []
+  const history: StoredMessage[] = (existing?.messages ?? [])
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map(({ role, text: messageText }) => ({ role, text: messageText }))
   const evidence = await searchLibrary(text, request.sourceRevisionIds)
   const evidenceNote = evidence.length
     ? `Engineering library excerpts:\n${formatEvidence(evidence)}`
@@ -217,14 +220,41 @@ export async function answerEngineeringChat(request: ChatRequest): Promise<ChatR
     conversation_id: conversationId,
   }
 
-  const messages: StoredMessage[] = [
-    ...history,
-    { role: 'user', text },
-    { role: 'assistant', text: response.answer },
-  ]
-  conversations.set(conversationId, { projectId, messages: messages.slice(-MAX_HISTORY_MESSAGES) })
-  if (request.idempotencyKey) {
-    idempotentResults.set(request.idempotencyKey, { payloadHash, response })
+  const now = new Date().toISOString()
+  try {
+    const savedConversation: SavedConversation = {
+      id: conversationId,
+      project_id: projectId,
+      title: existing?.title ?? text.slice(0, 160).trim(),
+      created_at: existing?.created_at ?? now,
+      updated_at: now,
+      messages: [
+        ...(existing?.messages ?? []),
+        { id: randomUUID(), role: 'user', text },
+        {
+          id: randomUUID(),
+          role: 'assistant',
+          text: response.answer,
+          citations: response.citations,
+          assumptions: response.assumptions,
+          unresolved: response.unresolved,
+          trace_id: response.trace_id,
+        },
+      ],
+    }
+    await Promise.all([
+      saveConversation(request.profileId, savedConversation),
+      archiveConversation(request.profileId, savedConversation),
+    ])
+  } catch (error) {
+    const message = error instanceof ConversationStorageError
+      ? error.message
+      : 'The response could not be saved to your private history and the Admin Library.'
+    console.error('[chat] conversation persistence failed:', error instanceof Error ? error.message : error)
+    throw new ChatRouteError(503, 'conversation_storage_unavailable', message)
+  }
+  if (scopedIdempotencyKey) {
+    idempotentResults.set(scopedIdempotencyKey, { payloadHash, response })
   }
   return response
 }

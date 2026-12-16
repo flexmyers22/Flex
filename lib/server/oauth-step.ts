@@ -2,6 +2,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { NextResponse, type NextRequest } from 'next/server'
 import { ADMIN_ACCESS_COOKIE, ADMIN_ACCESS_LOCKED, adminAccessToken } from '@/lib/server/admin-access'
+import { profileIdForEmail } from '@/lib/server/profile-entry'
 import {
   OAUTH_TXN_COOKIE,
   PENDING_STEP_COOKIE,
@@ -34,9 +35,9 @@ export async function rememberPasswordStep(target: AccessTarget, email: string) 
   jar.set(PENDING_STEP_COOKIE, seal(Buffer.from(JSON.stringify(pending)).toString('base64url')), cookieOptions(STEP_SECONDS))
 }
 
-export async function grantProfileAccess() {
+export async function grantProfileAccess(profileId: string) {
   const jar = await cookies()
-  jar.set(PROFILE_ACCESS_COOKIE, profileAccessToken(), cookieOptions(60 * 60 * 12))
+  jar.set(PROFILE_ACCESS_COOKIE, profileAccessToken(profileId), cookieOptions(60 * 60 * 12))
 }
 
 export async function grantAdminAccess() {
@@ -88,8 +89,11 @@ export async function completeOAuth(request: NextRequest) {
     if (pending.target === 'admin') {
       if (ADMIN_ACCESS_LOCKED) return finish(withReason(back, 'failed'), true)
       response.cookies.set(ADMIN_ACCESS_COOKIE, adminAccessToken(), cookieOptions(60 * 60 * 12))
+    } else {
+      const profileId = await profileIdForEmail(pending.email)
+      if (!profileId) return finish(withReason(back, 'failed'), true)
+      response.cookies.set(PROFILE_ACCESS_COOKIE, profileAccessToken(profileId), cookieOptions(60 * 60 * 12))
     }
-    else response.cookies.set(PROFILE_ACCESS_COOKIE, profileAccessToken(), cookieOptions(60 * 60 * 12))
     return response
   } catch {
     return finish(withReason(back, 'failed'), true)

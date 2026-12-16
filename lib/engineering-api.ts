@@ -29,6 +29,28 @@ export type ChatResponse = {
   conversation_id?: string
 }
 
+export type SavedConversationMessage = {
+  id: string
+  role: 'assistant' | 'user'
+  text: string
+  citations?: Citation[]
+  assumptions?: string[]
+  unresolved?: string[]
+  trace_id?: string
+}
+
+export type ConversationSummary = {
+  id: string
+  project_id: string
+  title: string
+  created_at: string
+  updated_at: string
+}
+
+export type SavedConversation = ConversationSummary & {
+  messages: SavedConversationMessage[]
+}
+
 export type UploadInitiateResponse = {
   document_id: string
   revision_id: string
@@ -153,6 +175,17 @@ export function sendChat(
       ...(model ? { model } : {}),
     }),
   })
+}
+
+export function listConversations(cursor?: string) {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''
+  return request<{ conversations: ConversationSummary[]; next_cursor?: string }>(`/v1/conversations${query}`)
+}
+
+export function getConversation(conversationId: string) {
+  return request<{ conversation: SavedConversation }>(
+    `/v1/conversations?conversation_id=${encodeURIComponent(conversationId)}`,
+  )
 }
 
 export async function uploadDocument(file: File, projectId: string, category: string) {

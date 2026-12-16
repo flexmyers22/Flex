@@ -103,6 +103,17 @@
     .mail-panel { margin: 16px 0; padding: 16px; border: 1px solid #d5d9e0; border-radius: 14px; background: #fff; }
     .mail-panel h2 { margin: 0 0 8px; font-size: 18px; }
     .mail-panel p { margin: 0 0 8px; color: #22262e; font-size: 13px; }
+    .chat-library-layout { display: grid; grid-template-columns: minmax(220px, .7fr) minmax(0, 1.3fr); gap: 14px; margin: 16px 0; }
+    .chat-library-list, .chat-library-detail { min-width: 0; max-height: 65vh; overflow: auto; padding: 12px; border: 1px solid #d5d9e0; border-radius: 14px; background: #fff; }
+    .chat-library-list { display: flex; flex-direction: column; gap: 8px; }
+    .chat-library-item { width: 100%; border: 1px solid #d5d9e0; border-radius: 10px; background: #fff; color: #20242b; text-align: left; }
+    .chat-library-item[aria-current="page"] { border-color: #111318; background: #f3f4f6; }
+    .chat-library-item span, .chat-library-item small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .chat-library-item small { margin-top: 4px; color: #6d7380; font-size: 10px; font-weight: 500; }
+    .chat-library-detail h2 { margin: 0 0 5px; font-size: 20px; }
+    .chat-library-message { margin-top: 12px; padding: 12px; border-radius: 12px; background: #f3f4f6; }
+    .chat-library-message strong { display: block; margin-bottom: 6px; color: #6d7380; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    .chat-library-message pre { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; font: inherit; font-size: 13px; }
     .mail-preview { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(240px, .7fr); gap: 12px; margin-top: 10px; }
     .mail-preview iframe { width: 100%; height: 460px; border: 1px solid #d5d9e0; background: #f3f4f6; }
     .mail-preview .mobile { max-width: 360px; }
@@ -112,7 +123,7 @@
       .mark { display: none; }
       .appbar button, .sign-out button { width: auto; white-space: nowrap; }
       .sign-out { margin-top: 0; }
-      .button-page, .registry-form, .newsletter-form, .edition-image, .mail-preview { grid-template-columns: 1fr; }
+      .button-page, .registry-form, .newsletter-form, .edition-image, .mail-preview, .chat-library-layout { grid-template-columns: 1fr; }
       .workspace-frame { height: calc(100vh - 64px); }
     }
   </style>
@@ -129,6 +140,7 @@
       <button type="button" data-open="newsletter">Newsletter</button>
       <button type="button" data-open="vision">Vision workbench</button>
       <button type="button" data-open="twin">Digital twin</button>
+      <button type="button" data-open="chat-library">AI Chat Library</button>
       <form class="sign-out" method="post" action="/v1/admin/sign-out">
         <button type="submit">Sign out</button>
       </form>
@@ -146,6 +158,7 @@
             <button type="button" data-open="newsletter">Newsletter<span>Generate editions from the engineering library and approve them for the newsletter page.</span></button>
             <button type="button" data-open="vision">Vision workbench<span>Open the OpenCV surface placement workbench for field and basketball court advertisement tracking.</span></button>
             <button type="button" data-open="twin">Digital twin<span>Develop the export package, review Omniverse component records, and open the toluene plant viewer.</span></button>
+            <button type="button" data-open="chat-library">AI Chat Library<span>Review saved Engineering chat transcripts archived for administrators.</span></button>
           </div>
         </div>
       </section>
@@ -182,6 +195,23 @@
           -->
         </div>
         <iframe id="twin-frame" class="workspace-frame twin-frame" title="Digital twin development environment" src="/digital-twin/development/index.html"></iframe>
+      </section>
+      <section class="view" id="view-chat-library">
+        <div class="registry">
+          <h1>AI Chat Library</h1>
+          <p class="note">Admin-only archive of Engineering chat conversations. User histories remain separately scoped to their signed-in profiles. This archive is not added to the read-only evidence index.</p>
+          <div class="actions">
+            <button class="reset" type="button" id="chat-library-refresh">Refresh archive</button>
+            <span class="status" id="chat-library-status" role="status">Ready</span>
+          </div>
+          <div class="chat-library-layout">
+            <div class="chat-library-list" id="chat-library-list" aria-label="Archived conversations"></div>
+            <div class="chat-library-detail" id="chat-library-detail" aria-live="polite">
+              <p class="empty">Select a conversation to review its saved transcript.</p>
+            </div>
+          </div>
+          <button class="reset" type="button" id="chat-library-more" hidden>Load older conversations</button>
+        </div>
       </section>
       <section class="view" id="view-vision">
         <iframe class="workspace-frame" title="OpenCV surface placement workbench" src="/opencv-workbench/index.html"></iframe>
@@ -843,7 +873,101 @@
       button.addEventListener('click', () => showTwin(button.getAttribute('data-twin')))
     })
 
-    const views = ['home', 'content', 'errors', 'registry', 'workspace', 'newsletter', 'vision', 'twin']
+    const chatLibraryList = document.getElementById('chat-library-list')
+    const chatLibraryDetail = document.getElementById('chat-library-detail')
+    const chatLibraryStatus = document.getElementById('chat-library-status')
+    const chatLibraryMore = document.getElementById('chat-library-more')
+    let chatLibraryCursor = ''
+
+    async function readAdminChatPayload(response) {
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error('The Admin Library returned an invalid response.')
+      }
+      if (!response.ok) throw new Error(payload?.error?.message || `Admin Library request failed (${response.status}).`)
+      return payload
+    }
+
+    async function openAdminConversation(item, button) {
+      chatLibraryStatus.textContent = 'Loading saved transcript.'
+      try {
+        const query = new URLSearchParams({ profile_id: item.profile_id, conversation_id: item.id })
+        const payload = await readAdminChatPayload(await fetch('/v1/admin/conversations?' + query, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store'
+        }))
+        if (!payload.conversation || !Array.isArray(payload.conversation.messages)) {
+          throw new Error('The Admin Library returned an invalid transcript.')
+        }
+        chatLibraryDetail.replaceChildren()
+        const heading = document.createElement('h2')
+        heading.textContent = payload.conversation.title || 'Untitled conversation'
+        const meta = document.createElement('p')
+        meta.className = 'note'
+        meta.textContent = 'Account ' + payload.profile_id + ' · Updated ' + new Date(payload.conversation.updated_at).toLocaleString()
+        chatLibraryDetail.append(heading, meta)
+        payload.conversation.messages.forEach((message) => {
+          if (!message || typeof message.text !== 'string' || !['assistant', 'user'].includes(message.role)) {
+            throw new Error('The Admin Library returned an invalid transcript message.')
+          }
+          const article = document.createElement('article')
+          article.className = 'chat-library-message'
+          const role = document.createElement('strong')
+          role.textContent = message.role === 'user' ? 'User' : 'Engineering assistant'
+          const text = document.createElement('pre')
+          text.textContent = message.text
+          article.append(role, text)
+          chatLibraryDetail.append(article)
+        })
+        chatLibraryList.querySelectorAll('.chat-library-item').forEach((entry) => entry.removeAttribute('aria-current'))
+        button.setAttribute('aria-current', 'page')
+        chatLibraryStatus.textContent = 'Transcript loaded.'
+      } catch (error) {
+        chatLibraryStatus.textContent = error instanceof Error ? error.message : 'The archived transcript could not be opened.'
+      }
+    }
+
+    async function loadAdminConversations(cursor = '') {
+      chatLibraryStatus.textContent = 'Loading the Admin Library archive.'
+      try {
+        const query = cursor ? '?cursor=' + encodeURIComponent(cursor) : ''
+        const payload = await readAdminChatPayload(await fetch('/v1/admin/conversations' + query, {
+          headers: { Accept: 'application/json' },
+          cache: 'no-store'
+        }))
+        if (!Array.isArray(payload.conversations)) throw new Error('The Admin Library returned an invalid archive list.')
+        if (!cursor) chatLibraryList.replaceChildren()
+        payload.conversations.forEach((item) => {
+          if (!item || typeof item.id !== 'string' || typeof item.profile_id !== 'string' || typeof item.title !== 'string') {
+            throw new Error('The Admin Library returned an invalid conversation entry.')
+          }
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'chat-library-item'
+          const title = document.createElement('span')
+          title.textContent = item.title
+          const meta = document.createElement('small')
+          meta.textContent = 'Account ' + item.profile_id + ' · ' + new Date(item.updated_at).toLocaleString()
+          button.append(title, meta)
+          button.addEventListener('click', () => void openAdminConversation(item, button))
+          chatLibraryList.append(button)
+        })
+        chatLibraryCursor = typeof payload.next_cursor === 'string' ? payload.next_cursor : ''
+        chatLibraryMore.hidden = !chatLibraryCursor
+        chatLibraryStatus.textContent = chatLibraryList.children.length + ' archived conversation' + (chatLibraryList.children.length === 1 ? '' : 's') + ' loaded.'
+      } catch (error) {
+        chatLibraryStatus.textContent = error instanceof Error ? error.message : 'The Admin Library archive could not be loaded.'
+      }
+    }
+
+    document.getElementById('chat-library-refresh').addEventListener('click', () => void loadAdminConversations())
+    chatLibraryMore.addEventListener('click', () => {
+      if (chatLibraryCursor) void loadAdminConversations(chatLibraryCursor)
+    })
+
+    const views = ['home', 'content', 'errors', 'registry', 'workspace', 'newsletter', 'vision', 'twin', 'chat-library']
     function showView(name) {
       const id = views.includes(name) ? name : 'home'
       document.querySelectorAll('.view').forEach((view) => view.classList.toggle('active', view.id === 'view-' + id))
@@ -852,6 +976,7 @@
         else button.removeAttribute('aria-current')
       })
       if (id === 'twin') showTwin(document.querySelector('[data-twin][aria-current="page"]')?.getAttribute('data-twin') || 'development')
+      if (id === 'chat-library') void loadAdminConversations()
     }
     document.querySelectorAll('[data-open]').forEach((button) => {
       button.addEventListener('click', () => {
