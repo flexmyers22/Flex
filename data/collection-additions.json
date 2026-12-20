@@ -108,5 +108,15 @@
     "colorway": "Unknown",
     "status": "Proposed",
     "source": "garment-registry"
+  },
+  {
+    "title": "Duo Heritage Rugby Set",
+    "category": "Apparel",
+    "image": "/lookbook/duo-heritage-rugby-set-mxwg4nst.png",
+    "fit": "contain",
+    "garmentId": "REG-MXWG4NSW",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
   }
 ]
