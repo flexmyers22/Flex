@@ -118,5 +118,125 @@
     "colorway": "Unknown",
     "status": "Proposed",
     "source": "garment-registry"
+  },
+  {
+    "title": "Blck-plat-shard",
+    "category": "Apparel",
+    "image": "/lookbook/blck-plat-shard-mxz04qtt.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ04QTZ",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Black-Shardcap",
+    "category": "Apparel",
+    "image": "/lookbook/black-shardcap-mxz059hk.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ059HO",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Team-shard",
+    "category": "Apparel",
+    "image": "/lookbook/team-shard-mxz05oyr.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ05OYU",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "miniteam-longsleeve",
+    "category": "Apparel",
+    "image": "/lookbook/miniteam-longsleeve-mxz0611b.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0611F",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Set-lightdenimshard",
+    "category": "Apparel",
+    "image": "/lookbook/set-lightdenimshard-mxz06pkz.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ06PL2",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "dark-denumshard",
+    "category": "Apparel",
+    "image": "/lookbook/dark-denumshard-mxz07m2b.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ07M2I",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Lady-shardset",
+    "category": "Apparel",
+    "image": "/lookbook/lady-shardset-mxz08t4q.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ08T4T",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Fabric-square",
+    "category": "Apparel",
+    "image": "/lookbook/fabric-square-mxz0ey07.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0EY0D",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Rugby_shirtsshard",
+    "category": "Apparel",
+    "image": "/lookbook/rugby-shirtsshard-mxz0ftkj.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0FTKP",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "lady-setrelax",
+    "category": "Apparel",
+    "image": "/lookbook/lady-setrelax-mxz0gmb2.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0GMB7",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "shardaflogue_workset",
+    "category": "Apparel",
+    "image": "/lookbook/shardaflogue-workset-mxz0hbx1.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0HBX5",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
+  },
+  {
+    "title": "Crew_camoshard",
+    "category": "Apparel",
+    "image": "/lookbook/crew-camoshard-mxz0i51g.png",
+    "fit": "contain",
+    "garmentId": "REG-MXZ0I51L",
+    "colorway": "Unknown",
+    "status": "Proposed",
+    "source": "garment-registry"
   }
 ]
