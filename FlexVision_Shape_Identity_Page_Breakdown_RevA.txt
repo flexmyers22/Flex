@@ -1,0 +1,344 @@
+FLEX-VISION LLC
+SHAPE IDENTITY WORKSPACE — HTML PAGE BREAKDOWN
+Document: FV-SHP-DES-001
+Revision: A
+Date: 2026-12-29
+Classification: Engineering design / prototype reference
+Overall design status: Proposed
+Storage: Engineering Library / Shapes
+
+================================================================
+1. PURPOSE
+================================================================
+The Shape Identity Workspace translates the original blue paper
+cutout and assembled vertical sheet concepts into a modular HTML
+environment. A geometric shape represents a logical page or
+component record. Users can rearrange these components, inspect
+their data, associate a local file and generate an identity label.
+
+The goal is a reusable front-end structure for Flex-Vision product
+engineering, OS file management, digital-twin equipment records,
+NFC-enabled inventory and modular workspaces.
+
+Core principle: geometry is the visual representation; the component
+ID is the persistent logical identity. Barcode, QR and NFC carry
+the same identifier, allowing a component to be resolved through
+one registry regardless of its physical or digital representation.
+
+================================================================
+2. PAGE STRUCTURE AND SHAPE REGISTER
+================================================================
+The photographs show a separated shape workspace and a reassembled
+vertical sheet with header, geometric sections, movement arrows,
+barcode and identity information. The following page counts are the
+Rev A implementation's proposed interpretation of that concept,
+not measured dimensions or a confirmed production drawing.
+
+Group             Geometry / meaning              Count
+Header            Rectangle; workspace header        1
+Sensor/process    Circle; cycle or sensor page        8
+Directional       Triangle; transfer/direction        4
+Module/content    Mixed geometry; content            11
+TOTAL                                                24
+
+Logical page identifiers:
+  TKOW-HDR-001
+  TKOW-CIR-001 through TKOW-CIR-008
+  TKOW-TRI-001 through TKOW-TRI-004
+  TKOW-MOD-001 through TKOW-MOD-011
+
+The module group is broken down as follows:
+  MOD-001  Trapezoid   Down
+  MOD-002  Triangle    Right
+  MOD-003  Triangle    Left
+  MOD-004  Square      Right
+  MOD-005  Trapezoid   Right
+  MOD-006  Square      Right
+  MOD-007  Rectangle   Left
+  MOD-008  Rectangle   Right
+  MOD-009  Rectangle   Down
+  MOD-010  Trapezoid   Right
+  MOD-011  Rectangle   Right
+
+The header points right, the four directional pages point right in
+the initial registry, and the eight circular records have no
+direction assigned.
+
+These are 24 records rendered by one standalone HTML application,
+not 24 independently saved HTML files. Individual file names and
+routes are proposed references for a future multi-page system.
+
+================================================================
+3. USER INTERFACE BREAKDOWN
+================================================================
+3.1 HEADER AND NAVIGATION
+  - FV brand mark and workspace name.
+  - Engineering Library revision.
+  - Shape board, Assembled page and Identity label view controls.
+
+3.2 SHAPE BOARD
+  - Blue workspace modeled on the paper cutouts.
+  - CSS-positioned component buttons.
+  - Circle, triangle, rectangle, square and trapezoid geometry.
+  - Arrow symbols express intended page movement; they do not
+    actuate machinery or establish an executable workflow.
+  - Selected shape is highlighted; pointer dragging updates its
+    position. Arrow-key movement is provided for keyboard use.
+  - Reset layout restores the initial coordinates.
+
+3.3 ASSEMBLED PAGE
+  - Arranges the same component records into a vertical document.
+  - Header occupies the full first row; remaining records reflow
+    into a grid in registry order.
+  - Rev A does not infer adjacency from a user's dragged positions.
+    It is a structured presentation view, not a CAD sheet assembly.
+
+3.4 SELECTED COMPONENT PANEL
+  Displays identity label, page name, geometry, illustrative route,
+  Proposed status and associated local file name. Selecting a shape
+  refreshes the displayed records and identification symbols.
+
+3.5 FILE INPUT
+  A local file chooser links the selected record to file metadata:
+  name, media type, byte count and last modified time.
+  Rev A neither uploads the file nor stores its contents; only the
+  metadata lives in the current browser session. Export JSON to
+  retain a record of associations and positions.
+
+3.6 IDENTITY LABEL VIEW
+  Displays Code 39 barcode, QR symbol and NFC text value for the
+  selected component. Print identity label invokes the browser print
+  dialog. Printing/scanning quality has not been verified physically.
+
+================================================================
+4. HTML / CSS / JAVASCRIPT ARCHITECTURE
+================================================================
+HTML:
+  Semantic header and nav; main workspace; aside for record details;
+  shape board; identity label; local file and scan input controls.
+
+CSS:
+  Layout, responsive grid, polygon clipping, circle border radius,
+  selection highlight, focus visibility and print styling. Board
+  positions use percentages of the board, not millimeters.
+
+JavaScript:
+  records[]          Embedded component registry and code symbol data.
+  selected           Current component record.
+  mode               board, assembled or identity.
+  attached{}         In-memory metadata keyed by component ID.
+  build()            Renders shape buttons and attaches handlers.
+  select(record)     Updates selected state and panel.
+  place() / move()   Applies position; clamps movement to board bounds.
+  view(mode)         Controls board / assembled / identity views.
+  resolve(value)     Normalizes scanned text and looks up matching ID.
+  download()         Generates local browser download from a Blob.
+  svgCodes(record)   Renders embedded Code 39 and QR symbol data.
+
+Data flow:
+  Component registry -> render shape -> selection -> identity panel
+       -> attach local file metadata -> export JSON / NDEF
+       -> external scan (future physical test) -> ID -> registry lookup
+
+The single-file prototype does not require a live network, database,
+backend or external runtime JavaScript dependency. Python/ReportLab
+are used to generate the embedded example code patterns when building
+the package; users do not need Python to open the HTML.
+
+================================================================
+5. IDENTITY SYSTEM: BARCODE, QR CODE AND NFC
+================================================================
+Example logical component ID: TKOW-CIR-001
+Example logical route:        /shapes/tkow-cir-001
+Example filename:             tkow-cir-001.html
+
+The route is illustrative only; no hosted route is created by Rev A.
+
+CODE 39
+  Format: linear Code 39 without optional check digit.
+  Encoded data: TKOW-CIR-001 (literal text).
+  Start/stop symbols are barcode framing, not part of the ID.
+  Intended use: handheld scanner or printed asset identification.
+
+QR CODE
+  Format: Model 2, version 1, error correction level L.
+  Encoded data: TKOW-CIR-001 (literal text, not a URL).
+  Intended use: camera/phone scanning and component lookup.
+  Fixed version and embedded symbols support the registered IDs;
+  arbitrary new payloads require regeneration and capacity checks.
+
+NFC
+  Format: NDEF Text record, language en, UTF-8 text.
+  Encoded text: TKOW-CIR-001.
+  Export NDEF creates a .ndef binary for this example record; it is
+  not a complete NFC tag memory image or TLV-wrapped tag dump.
+  For an NTAG213 or another target tag, verify writable capacity,
+  NDEF/TLV overhead, reader/writer compatibility and access policy.
+
+  Simulate NFC tap resolves the currently selected ID internally.
+  Physical NFC reads, hardware writes, automatic UID acquisition
+  and camera scanning are not implemented in Rev A.
+  NDEF text is application data; it is not the chip's hardware UID.
+
+RESOLUTION
+  1. Read or receive the decoded text from an identification medium.
+  2. Trim leading/trailing whitespace and normalize to uppercase.
+  3. Look up exact component_id in the local registry.
+  4. On match, update the selected page and label.
+  5. On no match, display an unresolved-ID message.
+
+A barcode, QR code or NFC value is not authentication proof. Protect
+access to actual assets with authorization and server-side checks.
+
+================================================================
+6. RECORD DATA MODEL
+================================================================
+Fields:
+  component_id   Unique logical identifier (registry key)
+  name           Human-readable display name
+  shape          rectangle, square, triangle, circle, trapezoid
+  semantic_role  Header, Sensor / process, Directional page, Module
+  address        Illustrative application route
+  file_type      Intended page MIME type
+  file_name      Intended individual page file
+  status         Proposed
+  content        Title and summary
+  layout         x, y, w, h (percentages), direction
+  nfc            Text record type, language and text
+  barcode        Embedded Code 39 bar coordinates and width
+  qr             Embedded binary QR matrix
+  attachment     Exported local file metadata, or null
+
+ID is the stable record join key. Shape position and orientation
+indicators are presentation attributes and may change without
+changing the ID. Future revisions should manage geometry and identity
+updates separately so the physical label remains traceable.
+
+Actual example record (symbol matrix/bar coordinates omitted):
+{
+  "component_id": "TKOW-CIR-001",
+  "name": "Sensor / process 01",
+  "shape": "circle",
+  "semantic_role": "Sensor / process",
+  "address": "/shapes/tkow-cir-001",
+  "file_type": "text/html",
+  "file_name": "tkow-cir-001.html",
+  "status": "Proposed",
+  "content": {
+    "title": "Sensor / process 01",
+    "summary": "Selected circle page for sensor / process."
+  },
+  "layout": {
+    "x": 8,
+    "y": 23,
+    "w": 7,
+    "h": 8.75,
+    "direction": "none"
+  },
+  "nfc": {
+    "type": "text",
+    "language": "en",
+    "text": "TKOW-CIR-001"
+  }
+}
+
+================================================================
+7. FILE MANAGEMENT AND EXPORTS
+================================================================
+Source package contains:
+  FlexVision_Shape_Identity_Workspace_RevA.html - standalone UI
+  shape_records.json                         - full 24-record data
+  shape_registry.csv                         - tabular registry
+  generate_shape_records.py                  - symbol/data generator
+  test_browser.py                            - browser acceptance test
+  README.md                                  - instructions
+  VALIDATION.md                              - recorded test status
+
+Export workspace JSON includes revision, selected component ID,
+current view and all component records with current layouts and any
+attached metadata. The exported workspace excludes the embedded
+QR/barcode drawing data; those can be regenerated from the IDs.
+Rev A has no import/restore control, persistent browser storage or
+automated server synchronization.
+
+Recommended future delivery architecture (Proposed):
+  /shapes/              Registered routes served by a web application
+  /registry/            Identity records and validation schema
+  /assets/              Approved file assets by stable ID/version
+  /labels/              Printable identity artwork
+  /events/              Scan, lookup, access and revision event logs
+
+Use a server-side identity registry, authenticated upload/storage,
+version-controlled content, permitted route resolution and audit
+events before integrating into Flex-Vision OS or the Plant Viewer.
+Do not execute uploaded HTML, macros or scripts without isolation.
+
+================================================================
+8. ACCEPTANCE AND ENGINEERING VALIDATION
+================================================================
+ID   Check / expected behavior                            Status
+V01  ZIP structure and integrity                          Verified
+V02  JavaScript syntax check                              Verified
+V03  24 unique component IDs and registry equality        Verified
+V04  QR matrices regenerated against ReportLab            Verified
+V05  Code 39 input and NFC text identity match             Verified
+V06  Browser rendering and interactive movement            Pending
+V07  File metadata association and browser export          Pending
+V08  Scanner/phone reads printed Code 39 and QR             Pending
+V09  Physical NFC tag writes and reads authorized test ID  Pending
+V10  Print contrast, barcode quiet zones and sizing         Pending
+V11  Live route and database integration                   TBD
+V12  Final geometry/page-count approval                     Proposed
+
+Verified denotes the documented Rev A software/data checks, not
+production approval. Chromium could not launch during the earlier
+build, so end-to-end browser tests were not completed. No NFC
+hardware or physical scanning was performed.
+
+Suggested hardware acceptance sequence:
+  - Open HTML locally and select a known ID.
+  - Move a shape, reset layout, check selection and view switching.
+  - Attach a sample file and verify exported metadata.
+  - Print label; decode both optical symbols using an actual reader.
+  - Program an authorized blank compatible tag with an independent
+    reader/writer and the exported NDEF text, then read it back.
+  - Verify all decoded values match the exact logical component ID.
+  - Record device model, tag type, fixture/stock, date, observed
+    output and pass/fail result in a validation log.
+
+================================================================
+9. CONTINUATION / REV B ENGINEERING PRIORITIES
+================================================================
+  P01 Confirm exact shape count, geometry and page placement
+      with the original paper design.
+  P02 Establish explicit movement/connection relationships
+      for directional modules and adjacent pages.
+  P03 Add validated workspace import and revision history.
+  P04 Connect the registry to Flex-Vision OS file management,
+      access controls and device-specific records.
+  P05 Perform scanner, QR print and authorized NFC tag trials.
+  P06 Add true independently routed HTML pages if required.
+  P07 Connect the reusable shape templates to product creation,
+      equipment digital-twin records and engineering documentation.
+
+================================================================
+10. SOURCE TRACEABILITY
+================================================================
+Primary design input: User-provided blue paper shape workspace and
+assembled sheet photographs in the conversation.
+Implemented reference:
+  FlexVision_Shape_Identity_Workspace_RevA.html
+  Library ID: libfile_268a2d5a2da88191b9731360a476be4a
+Package:
+  FlexVision_Shapes_Barcode_NFC_QR_Workspace_RevA.zip
+  Library ID: libfile_d7244b7efd7c819192d74b906fb04ea5
+Supporting files: package README, validation record, component
+registry and JSON records.
+Original references: Engineering Library / Shapes /
+  shape_component_prototype.html
+  tkow_shape_component.schema.json
+  component_registry.csv
+
+Prepared as a plain-text engineering document for future editing
+in VS Code, Cursor, Notepad or a word processor.
+END OF DOCUMENT
